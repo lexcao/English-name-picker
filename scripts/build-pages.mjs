@@ -18,8 +18,8 @@ export function pages(load, meta) {
   const table = (rows, extra) => `<table><thead><tr><th>排名</th><th>名字 Name</th><th>出生人数</th>${extra ? `<th>${extra.head}</th>` : ''}</tr></thead><tbody>${rows.map(r => `<tr><td>${r.rank}</td><td class="nm">${esc(r.name)}</td><td>${fmt(r.occurrences)}</td>${extra ? `<td>${extra.cell(r)}</td>` : ''}</tr>`).join('')}</tbody></table>`;
   for (const [sex, zh, en, slug] of [['female', '女生', 'girls', 'girls'], ['male', '男生', 'boys', 'boys']]) {
     const rows = g(last, sex).slice(0, 200), old = rankIn(g(cmp, sex));
-    out.push({ path: `names/${slug}/`, title: `${zh}英文名：${last} 年美国最常见的 200 个${zh}英文名 | 同年名`,
-      description: `${zh}英文名怎么取？这里是美国社保局（SSA）${last} 年出生婴儿中最常见的 200 个${zh}名字，附出生人数和 ${cmp} 年排名，可按出生年份继续挑选。`,
+    out.push({ path: `names/${slug}/`, title: sex === 'male' ? `美国男性名字大全：${last} 年最常见的 200 个男生英文名 | 同年名` : `美国女生英文名大全：${last} 年最常见的 200 个名字 | 同年名`,
+      description: `${last} 年美国${sex === 'male' ? '男婴' : '女婴'}最常见的 200 个英文名，${rows.slice(0, 3).map(r => r.name).join('、')} 居前。按 SSA 出生人数排名，附 ${cmp} 年排名对比${sex === 'male' ? '，挑名字先看真实使用频率。' : '。'}`,
       h1: `${zh}英文名 · Popular ${en}' names`,
       intro: `下表是美国社保局（SSA）公布的 ${last} 年美国出生${zh === '女生' ? '女婴' : '男婴'}中最常见的 200 个名字，按出生人数排序；最后一列是同一名字在 ${cmp} 年的排名（“—”表示当年不在前 1,000 名）。数据只反映美国的使用频率，不代表含义或适合程度。<span lang="en">Top 200 ${en}' names in U.S. births, ${last} (SSA).</span>`,
       body: table(rows, { head: `${cmp} 排名`, cell: r => old.get(r.name) ?? '—' }) });
