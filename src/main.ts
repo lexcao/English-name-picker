@@ -1,5 +1,6 @@
 import { buildRows, rowDuration, lerp, smoothstep, springStep, nearestCenter } from './overview';
 import './styles.css';
+import { parseInput, recommend, setDictionary, readableSound } from './phonetic';
 import { startOverviewCanvas } from './overview-canvas';
 type Person = {
     name: string;
@@ -50,7 +51,26 @@ catch { /* Storage can be disabled. */ } }
 let locale: 'en' | 'zh' = read('locale') === 'en' ? 'en' : read('locale') === 'zh' ? 'zh' : navigator.language.startsWith('zh') ? 'zh' : 'en';
 let meta: Meta;
 let year = 2025;
-let gender: Person['gender'] = 'male';
+let gender: Person['gender'] | 'all' = 'male';
+let phoneticInput = '';
+let phoneticReady = false;
+let phoneticLoading = false;
+let composing = false;
+let phoneticVisible = 12;
+async function ensureDictionary() {
+    if (phoneticReady || phoneticLoading) return;
+    phoneticLoading = true;
+    try { const dict = await import('./pinyin-dict.txt?raw'); setDictionary(dict.default); phoneticReady = true; }
+    finally { phoneticLoading = false; if (route() === 'browser' && !composing) renderPreservingInput(); }
+}
+function renderPreservingInput() {
+    const input = document.querySelector<HTMLInputElement>('#phonetic-input');
+    const focused = document.activeElement === input;
+    const start = input?.selectionStart, end = input?.selectionEnd;
+    render();
+    const next = document.querySelector<HTMLInputElement>('#phonetic-input');
+    if (focused && next) { next.focus({preventScroll:true}); if (start != null && end != null) next.setSelectionRange(start,end); }
+}
 let initial = '';
 let visible = 100;
 let page = 0;
@@ -114,9 +134,9 @@ async function load() {
     rows = [];
     visible = 100;
     page = 0;
-    render();
+    renderPreservingInput();
     try {
-        const data = await json<Person[]>(`data/${year}-${gender}.json`);
+        const data = gender === 'all' ? (await Promise.all((['male', 'female'] as const).map(g => json<Person[]>(`data/${year}-${g}.json`)))).flat().sort((a,b) => b.occurrences - a.occurrences || a.rank - b.rank) : await json<Person[]>(`data/${year}-${gender}.json`);
         if (id === requestId)
             rows = data;
     }
@@ -129,7 +149,7 @@ async function load() {
     finally {
         if (id === requestId) {
             loading = false;
-            render();
+            renderPreservingInput();
         }
     }
 }
@@ -142,7 +162,23 @@ function speechSettings() {
 }
 function form() {
     const t = messages[locale];
-    return `<form id="query" class="query"><label>${t.year}<input name="year" type="number" required step="1" min="${meta.years[0]}" max="${meta.years[1]}" value="${year}" list="years"><datalist id="years">${Array.from({ length: meta.years[1] - meta.years[0] + 1 }, (_, i) => `<option value="${meta.years[1] - i}"></option>`).join('')}</datalist><small>${meta.years[0]}–${meta.years[1]}</small></label><fieldset><legend>${t.gender}</legend><div class="segmented">${(['male', 'female'] as const).map(g => `<label><input type="radio" name="gender" value="${g}" ${gender === g ? 'checked' : ''}><span>${t[g]}</span></label>`).join('')}</div></fieldset><button class="primary" type="submit">${t.query} <span aria-hidden="true">↗</span></button></form>`;
+    return `<form id="query" class="query"><label>${t.year}<input name="year" type="number" required step="1" min="${meta.years[0]}" max="${meta.years[1]}" value="${year}" list="years"><datalist id="years">${Array.from({ length: meta.years[1] - meta.years[0] + 1 }, (_, i) => `<option value="${meta.years[1] - i}"></option>`).join('')}</datalist><small>${meta.years[0]}–${meta.years[1]}</small></label><fieldset><legend>${t.gender}</legend><div class="segmented">${(['male', 'female', 'all'] as const).map(g => `<label><input type="radio" name="gender" value="${g}" ${gender === g ? 'checked' : ''}><span>${t[g]}</span></label>`).join('')}</div></fieldset><button class="primary" type="submit">${t.query} <span aria-hidden="true">↗</span></button></form>`;
+}
+const phoneticText = {
+    zh: { title:'按中文读音找名字', help:'输入 1–4 个汉字或拼音，结合当前年份和类别查找。', placeholder:'例如 历鑫 或 li xin', clear:'清空', examples:'试一试', sorted:'按读音相似度排序', invalid:'请输入 1–4 个汉字或拼音；请检查符号、数字和长度。', fallback:'未能完整切分拼音，已按字母近似匹配。', unknown:'未识别的汉字已忽略：', given:'按后两字的名字匹配，兼顾全名', whole:'按输入的读音匹配', high:'高', medium:'中', approximate:'近似发音', onset:'起始辅音相近', vowel:'元音接近', rhythm:'音节数相同', save:'收藏', saved:'已收藏', loading:'正在准备拼音字典…' },
+    en: { title:'Find names by Chinese sound', help:'Enter 1–4 Chinese characters or pinyin to search this year and category.', placeholder:'e.g. 历鑫 or li xin', clear:'Clear', examples:'Try an example', sorted:'Sorted by sound similarity', invalid:'Enter 1–4 Chinese characters or pinyin. Check symbols, digits, and length.', fallback:'Pinyin could not be fully segmented; matching approximate letter sounds.', unknown:'Unrecognized characters omitted: ', given:'Matching the last two characters first, with the full name considered', whole:'Matching the sounds entered', high:'High', medium:'Medium', approximate:'Approximate sound', onset:'Similar initial sound', vowel:'Similar vowels', rhythm:'Same syllable count', save:'Save', saved:'Saved', loading:'Preparing pinyin dictionary…' }
+};
+function phoneticForm() {
+    const p = phoneticText[locale];
+    return `<div class="phonetic-form"><label for="phonetic-input">${p.title}</label><p>${p.help}</p><div class="phonetic-input-row"><input id="phonetic-input" value="${esc(phoneticInput)}" placeholder="${p.placeholder}" autocomplete="off"><button type="button" id="phonetic-clear">${p.clear}</button></div><div class="phonetic-examples"><span>${p.examples}</span>${['历鑫','思雨','嘉豪','子涵','ming'].map(x => `<button type="button" data-example="${x}">${x}</button>`).join('')}</div></div>`;
+}
+function phoneticResults() {
+    const p=phoneticText[locale], t=messages[locale];
+    if (!phoneticReady) return `<p class="status" role="status">${p.loading}</p>`;
+    const parsed=parseInput(phoneticInput);
+    if (!parsed) return `<p class="status" role="alert">${p.invalid}</p>`;
+    const matches=recommend(parsed,rows);
+    return `<p class="phonetic-parsed">${esc(phoneticInput.trim())} → ${esc(parsed.pinyin)} · ${parsed.given ? p.given : p.whole}</p>${parsed.fallback ? `<p class="phonetic-note">${p.fallback}</p>` : ''}${parsed.unknown ? `<p class="phonetic-note">${p.unknown}${esc(parsed.unknown)}</p>` : ''}<div class="phonetic-grid">${matches.slice(0,phoneticVisible).map(({person, sounds, score, onset, vowel, rhythm}) => `<article class="phonetic-card"><div class="phonetic-card-top"><h3>${esc(person.name)}</h3><span class="phonetic-score">${score} · ${score >= 75 ? p.high : p.medium}</span></div><p class="phonetic-meta">#${person.rank} · ${t[person.gender]} · ${person.occurrences.toLocaleString(locale)} ${t.count}</p><p class="phonetic-sound">${p.approximate}: ${esc(sounds.map(s => readableSound(s.onset + s.vowel + s.coda)).join(' · '))}</p><p class="phonetic-reason">${[onset >= .65 ? (locale === 'zh' ? `起始音 ${esc(readableSound(parsed.syllables[0].onset) || '元音')} ${onset === 1 ? '相同' : '相近'}` : p.onset) : '', vowel >= .6 ? (locale === 'zh' ? `元音 ${esc(readableSound(parsed.syllables[0].vowel))} 接近` : p.vowel) : '', rhythm ? (locale === 'zh' ? `同为 ${sounds.length} 音节` : p.rhythm) : ''].filter(Boolean).join(' · ') || (locale === 'zh' ? '整体读音近似' : 'Similar overall sound')}</p><div class="phonetic-actions"><button data-speak="${esc(person.name)}" aria-label="${t.listen} ${esc(person.name)}">♪ ${t.hearIt}</button><button data-select="${esc(person.name)}" data-gender="${person.gender}" aria-pressed="${selected.has(person.name)}">${selected.has(person.name) ? '✓ '+p.saved : '+ '+p.save}</button></div></article>`).join('')}</div>${phoneticVisible < matches.length ? `<button id="phonetic-more" class="load-more">${t.more}</button>` : ''}`;
 }
 function shortlist() {
     const t = messages[locale];
@@ -154,6 +190,7 @@ function results(browse: boolean) {
         return `<p role="status" class="status">${t.loading}</p>`;
     if (failed)
         return `<p role="alert">${t.error}</p><button id="retry">${t.retry}</button>`;
+    if (browse && phoneticInput.trim()) return phoneticResults();
     const filtered = rows.filter(p => p.name.startsWith(initial));
     if (!filtered.length)
         return `<p class="status">${t.none}</p>`;
@@ -199,7 +236,7 @@ function choosePage() {
     const t = messages[locale], w = swipeMessages[locale];
     const cards = availableCards();
     return `<section class="choose-page"><div class="page-title"><div><h1>${t.choose}</h1></div></div><p class="muted guidance">${w.guide}</p>
-    <div class="choose-filter-panel panel"><button type="button" id="choose-filters-toggle" aria-expanded="${chooseFiltersOpen}" aria-controls="choose-filters"><strong>${w.filters}</strong><span>${year} · ${t[gender]} · ${chooseInitial || t.all} · ${chooseOrder === 'rank' ? w.rankOrder : w.shuffle}</span><span aria-hidden="true">${chooseFiltersOpen ? '−' : '+'}</span></button><div id="choose-filters" class="choose-controls ${chooseFiltersOpen ? 'is-open' : ''}"><label>${t.year}<input id="choose-year" type="number" min="${meta.years[0]}" max="${meta.years[1]}" step="1" value="${year}"></label><fieldset><legend>${t.gender}</legend><div class="segmented">${(['male', 'female'] as const).map(g => `<label><input type="radio" name="choose-gender" value="${g}" ${gender === g ? 'checked' : ''}><span>${t[g]}</span></label>`).join('')}</div></fieldset><label class="initial-control">${t.initial}<select id="choose-initial" title="${w.hint}">${['', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(l => `<option value="${l}" ${chooseInitial === l ? 'selected' : ''}>${l || t.all}</option>`).join('')}</select></label><label>${w.order}<select id="choose-order"><option value="rank" ${chooseOrder === 'rank' ? 'selected' : ''}>${w.rankOrder}</option><option value="shuffle" ${chooseOrder === 'shuffle' ? 'selected' : ''}>${w.shuffle}</option></select></label></div></div>
+    <div class="choose-filter-panel panel"><button type="button" id="choose-filters-toggle" aria-expanded="${chooseFiltersOpen}" aria-controls="choose-filters"><strong>${w.filters}</strong><span>${year} · ${t[gender]} · ${chooseInitial || t.all} · ${chooseOrder === 'rank' ? w.rankOrder : w.shuffle}</span><span aria-hidden="true">${chooseFiltersOpen ? '−' : '+'}</span></button><div id="choose-filters" class="choose-controls ${chooseFiltersOpen ? 'is-open' : ''}"><label>${t.year}<input id="choose-year" type="number" min="${meta.years[0]}" max="${meta.years[1]}" step="1" value="${year}"></label><fieldset><legend>${t.gender}</legend><div class="segmented">${(['male', 'female', 'all'] as const).map(g => `<label><input type="radio" name="choose-gender" value="${g}" ${gender === g ? 'checked' : ''}><span>${t[g]}</span></label>`).join('')}</div></fieldset><label class="initial-control">${t.initial}<select id="choose-initial" title="${w.hint}">${['', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(l => `<option value="${l}" ${chooseInitial === l ? 'selected' : ''}>${l || t.all}</option>`).join('')}</select></label><label>${w.order}<select id="choose-order"><option value="rank" ${chooseOrder === 'rank' ? 'selected' : ''}>${w.rankOrder}</option><option value="shuffle" ${chooseOrder === 'shuffle' ? 'selected' : ''}>${w.shuffle}</option></select></label></div></div>
     <div class="workspace swipe-workspace"><section class="swipe-stage" aria-label="${t.results}">${loading ? `<p class="status" role="status">${t.loading}</p>` : failed ? `<p role="alert">${t.error}</p><button id="retry">${t.retry}</button>` : cards.length ? `<div class="deck-meta"><span>${chooseOrder === 'rank' ? w.byRank : w.shuffled}</span><span>${cards.length} ${w.remaining}</span><button type="button" id="overview-open" class="overview-open"><span aria-hidden="true">▦</span> ${w.overview}</button></div><div class="swipe-stack">${cards.slice(0, 4).map((p, i) => `<article class="swipe-card ${i === 0 ? 'is-top' : 'is-behind'}" data-name="${esc(p.name)}" style="--depth:${i};z-index:${4 - i}" ${i ? 'aria-hidden="true" inert' : ''}><div class="card-topline"><span>${locale === 'zh' ? `${year} 年排名第 ${p.rank}` : `Rank #${p.rank} in ${year}`}</span><span>${t[p.gender]}</span></div><span class="stamp-keep" aria-hidden="true">${w.keep}</span><span class="stamp-skip" aria-hidden="true">${w.skip}</span><h2>${esc(p.name)}</h2><p class="card-occurrences">${p.occurrences.toLocaleString(locale)} ${w.occurrences}</p><button class="card-pronounce" data-speak="${esc(p.name)}" ${i ? 'tabindex="-1"' : ''} aria-label="${t.listen} ${esc(p.name)}">♪ <span>${t.hearIt}</span></button></article>`).join('')}</div>` : `<div id="deck-end" class="panel" role="status"><p class="eyebrow">${t.results}</p><h2>${w.end}</h2><p>${w.kept}: <strong>${decisions.filter(d => d.keep && selected.has(d.person.name)).length}</strong></p><button id="review-shortlist">${w.review}</button><button id="restart" class="primary">${w.restart}</button></div>`}
     <div class="swipe-actions"><button id="skip" ${!cards.length || loading || failed ? 'disabled' : ''}>← ${w.skip}</button><button id="play" ${!cards.length || loading || failed || !synth ? 'disabled' : ''}>♪ ${w.play}</button><button id="keep" class="primary" ${!cards.length || loading || failed ? 'disabled' : ''}>${w.keep} ♡</button><button id="undo" class="swipe-undo" ${!decisions.length ? 'disabled' : ''}>↶ ${w.undo}</button></div><p class="swipe-keys muted">${w.keys}</p></section><div id="choose-shortlist" tabindex="-1">${shortlist().replace(t.empty, w.empty)}${speechSettings()}</div></div></section>`;
 }
@@ -557,7 +594,7 @@ function bindSwipe() {
         if (!input.checkValidity()) { input.reportValidity(); return; }
         year = Number(input.value); void load();
     });
-    document.querySelectorAll<HTMLInputElement>('[name="choose-gender"]').forEach(input => input.onchange = () => { gender = input.value as Person['gender']; void load(); });
+    document.querySelectorAll<HTMLInputElement>('[name="choose-gender"]').forEach(input => input.onchange = () => { gender = input.value as Person['gender'] | 'all'; void load(); });
     document.getElementById('choose-initial')?.addEventListener('change', e => { chooseInitial = (e.target as HTMLSelectElement).value; save('choose-initial', chooseInitial); resetDeck(); render(); });
     document.getElementById('choose-order')?.addEventListener('change', e => { chooseOrder = (e.target as HTMLSelectElement).value; save('choose-order', chooseOrder); resetDeck(); render(); });
     const card = document.querySelector<HTMLElement>('.swipe-card.is-top');
@@ -607,7 +644,7 @@ function render() {
     const t = messages[locale], current = route();
     document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
     document.title = current === '' ? `${t.brand} · ${t.title.replace(/[。.]$/, '')}` : `${t[current as 'choose'] || t.home} · ${t.brand}`;
-    app.innerHTML = `<header><a class="brand" href="#/"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 64 64" width="36" height="36"><rect x="16" y="6" width="36" height="46" rx="7" class="bi-back" transform="rotate(10 34 29)"/><rect x="10" y="12" width="36" height="46" rx="7" class="bi-front"/><path d="M19 47V35a6 6 0 0 1 12 0v12" class="bi-n"/><circle cx="37" cy="45" r="3" class="bi-dot"/></svg></span>${t.brand}</a><button id="locale" class="locale" aria-label="${locale === 'en' ? '切换中文' : 'Switch to English'}">${locale === 'en' ? '中文' : 'English'}</button></header><nav aria-label="${t.brand}">${(['', 'choose', 'browser', 'check'] as const).map(r => `<a href="#/${r}" ${current === r ? 'aria-current="page"' : ''}>${r ? t[r] : t.home}</a>`).join('')}</nav><main>${!meta ? `<p role="${failed ? 'alert' : 'status'}">${failed ? t.error : t.loading}</p>${failed ? `<button id="retry-meta">${t.retry}</button>` : ''}` : current === '' ? `<section class="hero"><div class="hero-colophon"><span>${t.eyebrow}</span><span>SSA · ${meta.years[0]}–${meta.years[1]}</span></div><h1>${t.title}</h1><p class="intro">${t.intro}</p><a class="primary" href="#/choose">${t.choose} <span aria-hidden="true">↗</span></a><div class="word-art" aria-hidden="true"><span>Oliver</span><span>Charlotte</span><span>James</span><span>Emma</span><span>You.</span></div></section><section class="method"><h2>${t.method}</h2><div class="steps">${(['one', 'two', 'three'] as const).map((key, i) => `<article><span class="step-number">0${i + 1}</span><h3>${t[key]}</h3><p>${t[`${key}Text`]}</p></article>`).join('')}</div></section>` : current === 'check' ? `<section class="panel check-panel"><p class="eyebrow">${t.check}</p><h1>${t.handle}</h1><ol class="handle-steps muted"><li>${t.handleStep1}</li><li>${t.handleStep2}</li><li>${t.handleStep3}</li></ol>${selected.size ? `<fieldset class="handle-shortlist"><legend>${t.quickFill}</legend><div>${[...selected.values()].map(p => `<button type="button" data-fill="${esc(p.name)}">${esc(p.name)}</button>`).join('')}</div></fieldset>` : ''}<form id="handle-form"><label>${t.handleLabel}<input id="handle" required pattern="[A-Za-z0-9_.]{1,30}" maxlength="30" value="${esc(handle)}" autocomplete="off" title="${t.invalid}"></label><button class="primary">${t.checkName}</button></form><div id="profile-links" aria-live="polite"></div></section>${shortlist()}` : current === 'choose' ? choosePage() : `<div class="page-title"><div><p class="eyebrow">${current === 'choose' ? '01 — 02 — 03' : 'SSA / ' + year}</p><h1>${t[current as 'choose']}</h1></div><button id="reset">${t.reset}</button></div><p class="muted guidance">${t.oneText} ${t.twoText} ${t.threeText}</p><section class="panel">${form()}</section><div class="workspace"><section class="panel results"><div class="section-heading"><h2>${shortlistOnly ? t.selected : t.results}</h2>${current === 'choose' ? `<button id="show-selected">${shortlistOnly ? t.back : `${t.selected} (${selected.size})`}</button>` : ''}</div>${speechSettings()}${shortlistOnly ? shortlist() : `<fieldset class="letters"><legend>${t.initial}</legend><div>${['', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(l => `<button data-letter="${l}" aria-pressed="${initial === l}">${l || t.all}</button>`).join('')}</div></fieldset>${results(current === 'browser')}`}</section>${shortlist()}</div>`}</main>${meta ? `<footer><a href="${esc(meta.url)}" target="_blank" rel="noopener noreferrer">${t.data} ${meta.years[0]}–${meta.years[1]}</a><p>${t.about}</p></footer>` : ''}`;
+    app.innerHTML = `<header><a class="brand" href="#/"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 64 64" width="36" height="36"><rect x="16" y="6" width="36" height="46" rx="7" class="bi-back" transform="rotate(10 34 29)"/><rect x="10" y="12" width="36" height="46" rx="7" class="bi-front"/><path d="M19 47V35a6 6 0 0 1 12 0v12" class="bi-n"/><circle cx="37" cy="45" r="3" class="bi-dot"/></svg></span>${t.brand}</a><button id="locale" class="locale" aria-label="${locale === 'en' ? '切换中文' : 'Switch to English'}">${locale === 'en' ? '中文' : 'English'}</button></header><nav aria-label="${t.brand}">${(['', 'choose', 'browser', 'check'] as const).map(r => `<a href="#/${r}" ${current === r ? 'aria-current="page"' : ''}>${r ? t[r] : t.home}</a>`).join('')}</nav><main>${!meta ? `<p role="${failed ? 'alert' : 'status'}">${failed ? t.error : t.loading}</p>${failed ? `<button id="retry-meta">${t.retry}</button>` : ''}` : current === '' ? `<section class="hero"><div class="hero-colophon"><span>${t.eyebrow}</span><span>SSA · ${meta.years[0]}–${meta.years[1]}</span></div><h1>${t.title}</h1><p class="intro">${t.intro}</p><a class="primary" href="#/choose">${t.choose} <span aria-hidden="true">↗</span></a><div class="word-art" aria-hidden="true"><span>Oliver</span><span>Charlotte</span><span>James</span><span>Emma</span><span>You.</span></div></section><section class="method"><h2>${t.method}</h2><div class="steps">${(['one', 'two', 'three'] as const).map((key, i) => `<article><span class="step-number">0${i + 1}</span><h3>${t[key]}</h3><p>${t[`${key}Text`]}</p></article>`).join('')}</div></section>` : current === 'check' ? `<section class="panel check-panel"><p class="eyebrow">${t.check}</p><h1>${t.handle}</h1><ol class="handle-steps muted"><li>${t.handleStep1}</li><li>${t.handleStep2}</li><li>${t.handleStep3}</li></ol>${selected.size ? `<fieldset class="handle-shortlist"><legend>${t.quickFill}</legend><div>${[...selected.values()].map(p => `<button type="button" data-fill="${esc(p.name)}">${esc(p.name)}</button>`).join('')}</div></fieldset>` : ''}<form id="handle-form"><label>${t.handleLabel}<input id="handle" required pattern="[A-Za-z0-9_.]{1,30}" maxlength="30" value="${esc(handle)}" autocomplete="off" title="${t.invalid}"></label><button class="primary">${t.checkName}</button></form><div id="profile-links" aria-live="polite"></div></section>${shortlist()}` : current === 'choose' ? choosePage() : `<div class="page-title"><div><p class="eyebrow">${current === 'choose' ? '01 — 02 — 03' : 'SSA / ' + year}</p><h1>${t[current as 'choose']}</h1></div><button id="reset">${t.reset}</button></div><p class="muted guidance">${t.oneText} ${t.twoText} ${t.threeText}</p><section class="panel">${form()}${phoneticForm()}</section><div class="workspace"><section class="panel results"><div class="section-heading"><h2>${shortlistOnly ? t.selected : phoneticInput.trim() ? phoneticText[locale].sorted : t.results}</h2>${current === 'choose' ? `<button id="show-selected">${shortlistOnly ? t.back : `${t.selected} (${selected.size})`}</button>` : ''}</div>${speechSettings()}${shortlistOnly ? shortlist() : `${phoneticInput.trim() ? '' : `<fieldset class="letters"><legend>${t.initial}</legend><div>${['', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(l => `<button data-letter="${l}" aria-pressed="${initial === l}">${l || t.all}</button>`).join('')}</div></fieldset>`}${results(current === 'browser')}`}</section>${shortlist()}</div>`}</main>${meta ? `<footer><a href="${esc(meta.url)}" target="_blank" rel="noopener noreferrer">${t.data} ${meta.years[0]}–${meta.years[1]}</a><p>${t.about}</p></footer>` : ''}`;
     bind();
     idle(schedulePrebuild);
 }
@@ -617,14 +654,22 @@ function bind() {
     const on = (id: string, fn: (e: Event) => void, event = 'click') => document.getElementById(id)?.addEventListener(event, fn);
     on('locale', () => { locale = locale === 'en' ? 'zh' : 'en'; save('locale', locale); render(); });
     on('retry-meta', () => { void start(); });
-    on('query', e => { e.preventDefault(); const data = new FormData(e.target as HTMLFormElement); year = Number(data.get('year')); gender = data.get('gender') as Person['gender']; shortlistOnly = false; void load(); }, 'submit');
+    on('query', e => { e.preventDefault(); const data = new FormData(e.target as HTMLFormElement); year = Number(data.get('year')); gender = data.get('gender') as Person['gender'] | 'all'; shortlistOnly = false; void load(); }, 'submit');
+    const phonetic = document.querySelector<HTMLInputElement>('#phonetic-input');
+    const updatePhonetic = () => { if (!phonetic || composing) return; phoneticInput = phonetic.value; phoneticVisible = 12; if (phoneticInput.trim()) void ensureDictionary(); renderPreservingInput(); };
+    phonetic?.addEventListener('compositionstart', () => { composing = true; });
+    phonetic?.addEventListener('compositionend', () => { composing = false; updatePhonetic(); });
+    phonetic?.addEventListener('input', updatePhonetic);
+    on('phonetic-clear', () => { phoneticInput = ''; phoneticVisible = 12; render(); document.getElementById('phonetic-input')?.focus(); });
+    on('phonetic-more', () => { phoneticVisible += 12; render(); });
+    document.querySelectorAll<HTMLButtonElement>('[data-example]').forEach(b => b.onclick = () => { phoneticInput = b.dataset.example!; phoneticVisible = 12; void ensureDictionary(); render(); });
     on('retry', () => { void load(); });
     on('more', () => { visible += 100; render(); });
     on('prev', () => { page--; render(); });
     on('next', () => { page++; render(); });
     on('first', () => { page = 0; render(); });
     on('last', () => { page = Math.ceil(rows.filter(p => p.name.startsWith(initial)).length / 10) - 1; render(); });
-    on('reset', () => { year = Math.min(2025, meta.years[1]); gender = 'male'; initial = ''; selected.clear(); saveShortlist(); shortlistOnly = false; void load(); });
+    on('reset', () => { year = Math.min(2025, meta.years[1]); gender = 'male'; initial = ''; phoneticInput = ''; selected.clear(); saveShortlist(); shortlistOnly = false; void load(); });
     on('show-selected', () => { shortlistOnly = !shortlistOnly; render(); });
     document.querySelectorAll<HTMLButtonElement>('[data-letter]').forEach(b => b.onclick = () => { initial = b.dataset.letter!; visible = 100; page = 0; render(); });
     document.querySelectorAll<HTMLButtonElement>('[data-select]').forEach(b => b.onclick = () => {
@@ -632,7 +677,7 @@ function bind() {
         if (selected.has(name))
             selected.delete(name);
         else {
-            selected.set(name, rows.find(p => p.name === name)!);
+            selected.set(name, rows.find(p => p.name === name && (!b.dataset.gender || p.gender === b.dataset.gender))!);
             if (speechEnabled)
                 speak(name);
         }

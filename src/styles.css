@@ -1162,3 +1162,22 @@ body.overview-flying .choose-page { overflow:visible }
 @media (prefers-color-scheme:dark){ .brand-icon .bi-back,.brand-icon .bi-dot { fill:#5f7d68 } }
 @media (prefers-reduced-motion:reduce){ .brand .bi-back { transition:none } }
 .seo-static { max-width:680px; margin:0 auto; padding:48px 24px; line-height:1.7 }
+.phonetic-form { border-top:1px solid var(--line); margin-top:22px; padding-top:20px; max-width:720px }
+.phonetic-form > label { font-size:.9rem; color:var(--text); font-weight:700 }
+.phonetic-form > p,.phonetic-parsed,.phonetic-note { color:var(--muted); font-size:.8rem; line-height:1.7; margin:6px 0 12px; overflow-wrap:anywhere }
+.phonetic-input-row { display:flex; gap:8px }
+.phonetic-input-row input { min-width:0; flex:1; background:var(--panel) }
+.phonetic-input-row button { flex-shrink:0 }
+.phonetic-examples { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin-top:12px; font-size:.75rem; color:var(--muted) }
+.phonetic-examples button { padding:6px 10px; background:var(--soft); border-color:transparent; font-size:.75rem }
+.phonetic-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+.phonetic-card { min-width:0; padding:18px; background:var(--panel); border:1px solid var(--line); border-radius:10px }
+.phonetic-card-top { display:flex; align-items:start; justify-content:space-between; gap:8px }
+.phonetic-card h3 { font:italic 700 1.65rem/1.1 var(--font-name); overflow-wrap:anywhere; margin:0 }
+.phonetic-score { flex-shrink:0; color:var(--accent); background:var(--soft); border-radius:20px; padding:5px 8px; font-size:.72rem }
+.phonetic-meta,.phonetic-sound,.phonetic-reason { font-size:.75rem; line-height:1.6; color:var(--muted); margin:10px 0 0; overflow-wrap:anywhere }
+.phonetic-reason { color:var(--accent); min-height:2.4em }
+.phonetic-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px }
+.phonetic-actions button { font-size:.75rem; padding:8px 10px }
+.phonetic-actions button[aria-pressed=true] { background:var(--soft); border-color:var(--accent); color:var(--accent) }
+@media(max-width:600px) { .phonetic-grid { grid-template-columns:1fr } .phonetic-card { padding:16px } }
