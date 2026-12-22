@@ -8,12 +8,13 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build && node scripts/build-pages.mjs",
+    "build": "node scripts/build-trends.mjs && tsc --noEmit && vite build && node scripts/build-pages.mjs",
     "preview": "vite preview",
     "generate:data": "node scripts/build-data.mjs",
     "deploy": "npm run build && gh-pages -d dist --add",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
-    "generate:pages": "node scripts/build-pages.mjs"
+    "generate:pages": "node scripts/build-pages.mjs",
+    "generate:trends": "node scripts/build-trends.mjs"
   },
   "devDependencies": {
     "vite": "8.0.14",
