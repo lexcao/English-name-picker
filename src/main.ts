@@ -2,6 +2,8 @@ import { buildRows, rowDuration, lerp, smoothstep, springStep, nearestCenter } f
 import './styles.css';
 import { parseInput, recommend, setDictionary, readableSound } from './phonetic';
 import { startOverviewCanvas } from './overview-canvas';
+import { MAX_COMPARE, analyzeNameTrend, buildShareUrl, normalizeCompareNames, normalizeName, parseShareParams, resolveNameGender, type CompareGender, type TrendDataset, type YearBirthInfo } from './compare';
+import { compareMessages, renderComparePage } from './compare-view';
 type Person = {
     name: string;
     gender: 'male' | 'female';
@@ -18,7 +20,7 @@ type Meta = {
 };
 const messages = {
     en: {
-        brand: 'Name Vintage', home: 'Home', choose: 'Pick a name', browser: 'Browse names', check: 'Social handles',
+        brand: 'Name Vintage', home: 'Home', choose: 'Pick a name', browser: 'Browse names', compare: 'Compare', check: 'Social handles',
         eyebrow: 'NAMES BORN THE YEAR YOU WERE.', title: 'Find a name from the year you were born.', intro: 'See the names U.S. parents chose most in your birth year (SSA data), hear them aloud, and keep the one that feels like you.',
         method: 'Your name, in three small steps', one: 'Start with your birth year', oneText: 'Explore popular names from your generation.', two: 'Find a familiar sound', twoText: 'Try the first letter or a sound close to your real name.', three: 'Say it out loud', threeText: 'Listen, introduce yourself, and save the names that feel right.',
         year: 'Birth year', gender: 'Name category', male: 'Male', female: 'Female', query: 'Explore names', initial: 'Starts with', all: 'All',
@@ -28,7 +30,7 @@ const messages = {
         handleStep1: 'Type the handle you want, for example your English name + surname (alexchen).', handleStep2: 'Click “Check handle” to get profile links for each platform.', handleStep3: 'Open each link. If a profile page appears, the handle is taken. If it shows “not found”, it may be available; confirm on the platform’s sign-up page.', quickFill: 'Use a shortlisted name', handle: 'Try a social handle', handleHelp: 'Open a profile to check manually. A missing profile does not guarantee a handle is available; confirm on the platform.', handleLabel: 'Username', open: 'Open profile', invalid: 'Use 1–30 letters, numbers, underscores, or periods.', checkName: 'Check handle', saved: 'selected', data: 'Data: SSA, years', about: 'Top 1,000 names per year and category · National U.S. birth records', back: 'Back to names',
     },
     zh: {
-        brand: '同年名', home: '首页', choose: '挑选名字', browser: '浏览名字', check: '社交账号',
+        brand: '同年名', home: '首页', choose: '挑选名字', browser: '浏览名字', compare: '同屏对比', check: '社交账号',
         eyebrow: '和你同年出生的名字。', title: '从你出生那年，找一个英文名。', intro: '看看你出生那年美国父母最常取的名字（美国社保局 SSA 数据），听听发音，留下像你的那一个。',
         method: '三个小步骤，找到你的英文名', one: '从出生年份开始', oneText: '看看与你同龄的人常用哪些名字。', two: '寻找熟悉的声音', twoText: '试试与你本名相近的发音或首字母。', three: '大声说出来', threeText: '听听发音，试着介绍自己，留下感觉自然的名字。',
         year: '出生年份', gender: '名字类别', male: '男性', female: '女性', query: '探索名字', initial: '首字母', all: '全部',
@@ -96,9 +98,116 @@ function saveShortlist() {
     save('shortlist', JSON.stringify([...selected.values()]));
 }
 let loadedKey = '';
+let trendDataset: TrendDataset | null = null;
+let trendLoading = false;
+let trendFailed = false;
+const compareYearCache = new Map<number, { male: Map<string, Person>; female: Map<string, Person> }>();
+let compareYearRequestId = 0;
+let compareNames: string[] = [];
+let compareCustomTouched = false;
+let compareGender: CompareGender = 'auto';
+let compareShared: { names: string[]; year: number | null; gender: CompareGender } | null = null;
+let compareSharedImported = false;
+let compareShareCopied = false;
+let compareShareTimer = 0;
+let compareAddError = '';
+let compareFocused: string | null = null;
+let compareInspectYear: number | null = null;
+
+function activeCompareNames(): string[] {
+    if (compareShared) return compareShared.names;
+    if (compareCustomTouched) return compareNames;
+    return normalizeCompareNames([...selected.keys()], MAX_COMPARE);
+}
+
+async function ensureCompareData() {
+    if (!meta || route() !== 'compare') return;
+    let needsRender = false;
+    if (!trendDataset && !trendLoading) {
+        trendLoading = true;
+        trendFailed = false;
+        render();
+        try {
+            trendDataset = await json<TrendDataset>('data/trends.json');
+        } catch {
+            trendFailed = true;
+        } finally {
+            trendLoading = false;
+            needsRender = true;
+        }
+    }
+    if (!compareYearCache.has(year)) {
+        const reqId = ++compareYearRequestId;
+        try {
+            const [mRows, fRows] = await Promise.all([
+                json<Person[]>('data/' + year + '-male.json'),
+                json<Person[]>('data/' + year + '-female.json'),
+            ]);
+            if (reqId === compareYearRequestId) {
+                compareYearCache.set(year, {
+                    male: new Map(mRows.map(r => [r.name.toLowerCase(), r])),
+                    female: new Map(fRows.map(r => [r.name.toLowerCase(), r])),
+                });
+                needsRender = true;
+            }
+        } catch {
+            // Year detail is optional enhancement over trends.json
+        }
+    }
+    if (needsRender) render();
+}
+
+function comparePage(): string {
+    const names = activeCompareNames();
+    const yearData = compareYearCache.get(year);
+    const analyses = trendDataset
+        ? names.map((name, idx) => {
+              const savedPerson = selected.get(name);
+              const resolvedGender = resolveNameGender(name, compareGender, trendDataset!, savedPerson?.gender);
+              const yearRow = yearData?.[resolvedGender].get(name.toLowerCase());
+              const exactBirthYear: YearBirthInfo | null = yearRow
+                  ? { year, rank: yearRow.rank, occurrences: yearRow.occurrences }
+                  : null;
+              return analyzeNameTrend({
+                  name,
+                  colorIndex: idx,
+                  preferredGender: compareGender,
+                  dataset: trendDataset!,
+                  birthYear: year,
+                  shortlistGender: savedPerson?.gender,
+                  exactBirthYear,
+              });
+          })
+        : [];
+    const inspectY = compareInspectYear ?? year;
+    return renderComparePage({
+        locale,
+        year,
+        yearRange: meta.years,
+        compareGender,
+        activeNames: names,
+        analyses,
+        shortlistNames: [...selected.keys()],
+        savedSet: new Set(selected.keys()),
+        isShared: Boolean(compareShared),
+        sharedImported: compareSharedImported,
+        shareCopied: compareShareCopied,
+        addError: compareAddError,
+        focusedName: compareFocused,
+        inspectYear: inspectY,
+        loading: trendLoading,
+        failed: trendFailed,
+        dataset: trendDataset,
+        speechSupported: Boolean(synth),
+        speechHtml: speechSettings(),
+    });
+}
+
 function ensureNames() {
     if (meta && ['choose', 'browser'].includes(route()) && loadedKey !== `${year}-${gender}`)
         void load();
+    if (meta && route() === 'compare')
+        void ensureCompareData();
 }
 const synth = 'speechSynthesis' in window ? window.speechSynthesis : null;
 let voices: SpeechSynthesisVoice[] = [];
@@ -110,7 +219,7 @@ let shortlistOnly = false;
 let speechOpen = false;
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
-function route() { const value = location.hash.replace(/^#\/?/, ''); return ['choose', 'browser', 'check'].includes(value) ? value : ''; }
+function route() { const value = location.hash.replace(/^#\/?/, ''); if (['choose', 'browser', 'compare', 'check'].includes(value)) return value; if (compareShared && !value) return 'compare'; return ''; }
 function speak(name: string) {
     if (!synth)
         return;
@@ -181,8 +290,13 @@ function phoneticResults() {
     return `<p class="phonetic-parsed">${esc(phoneticInput.trim())} → ${esc(parsed.pinyin)} · ${parsed.given ? p.given : p.whole}</p>${parsed.fallback ? `<p class="phonetic-note">${p.fallback}</p>` : ''}${parsed.unknown ? `<p class="phonetic-note">${p.unknown}${esc(parsed.unknown)}</p>` : ''}<div class="phonetic-grid">${matches.slice(0,phoneticVisible).map(({person, sounds, score, onset, vowel, rhythm}) => `<article class="phonetic-card"><div class="phonetic-card-top"><h3>${esc(person.name)}</h3><span class="phonetic-score">${score} · ${score >= 75 ? p.high : p.medium}</span></div><p class="phonetic-meta">#${person.rank} · ${t[person.gender]} · ${person.occurrences.toLocaleString(locale)} ${t.count}</p><p class="phonetic-sound">${p.approximate}: ${esc(sounds.map(s => readableSound(s.onset + s.vowel + s.coda)).join(' · '))}</p><p class="phonetic-reason">${[onset >= .65 ? (locale === 'zh' ? `起始音 ${esc(readableSound(parsed.syllables[0].onset) || '元音')} ${onset === 1 ? '相同' : '相近'}` : p.onset) : '', vowel >= .6 ? (locale === 'zh' ? `元音 ${esc(readableSound(parsed.syllables[0].vowel))} 接近` : p.vowel) : '', rhythm ? (locale === 'zh' ? `同为 ${sounds.length} 音节` : p.rhythm) : ''].filter(Boolean).join(' · ') || (locale === 'zh' ? '整体读音近似' : 'Similar overall sound')}</p><div class="phonetic-actions"><button data-speak="${esc(person.name)}" aria-label="${t.listen} ${esc(person.name)}">♪ ${t.hearIt}</button><button data-select="${esc(person.name)}" data-gender="${person.gender}" aria-pressed="${selected.has(person.name)}">${selected.has(person.name) ? '✓ '+p.saved : '+ '+p.save}</button></div></article>`).join('')}</div>${phoneticVisible < matches.length ? `<button id="phonetic-more" class="load-more">${t.more}</button>` : ''}`;
 }
 function shortlist() {
-    const t = messages[locale];
-    return `<aside class="panel shortlist"><div class="section-heading"><h2>${t.selected}</h2><span class="badge">${selected.size}</span></div>${selected.size ? `<ul>${[...selected.values()].map(p => `<li><button class="name-speak" data-speak="${esc(p.name)}" aria-label="${t.listen} ${esc(p.name)}">${esc(p.name)} <span aria-hidden="true">♪</span></button><div><button class="icon-button" data-handle="${esc(p.name)}" aria-label="${t.checkName}: ${esc(p.name)}">↗</button><button class="icon-button" data-remove="${esc(p.name)}" aria-label="${t.remove} ${esc(p.name)}">×</button></div></li>`).join('')}</ul>` : `<p class="muted">${t.empty}</p>`}</aside>`;
+    const t = messages[locale], c = compareMessages[locale];
+    const compareAction = selected.size >= 2
+        ? '<div class="shortlist-footer"><a class="shortlist-compare-btn" href="#/compare" data-open-compare="shortlist">' + c.shortlistCompare(Math.min(selected.size, MAX_COMPARE)) + '</a></div>'
+        : selected.size === 1
+            ? '<div class="shortlist-footer"><span class="muted">' + c.shortlistOneHint + '</span><a class="shortlist-compare-link" href="#/compare" data-open-compare="shortlist">' + c.shortlistTrySample + '</a></div>'
+            : '<div class="shortlist-footer"><a class="shortlist-compare-link" href="#/compare" data-open-compare="shortlist">' + c.shortlistTrySample + '</a></div>';
+    return `<aside class="panel shortlist"><div class="section-heading"><h2>${t.selected}</h2><span class="badge">${selected.size}</span></div>${selected.size ? `<ul>${[...selected.values()].map(p => `<li><button class="name-speak" data-speak="${esc(p.name)}" aria-label="${t.listen} ${esc(p.name)}">${esc(p.name)} <span aria-hidden="true">♪</span></button><div><button class="icon-button" data-handle="${esc(p.name)}" aria-label="${t.checkName}: ${esc(p.name)}">↗</button><button class="icon-button" data-remove="${esc(p.name)}" aria-label="${t.remove} ${esc(p.name)}">×</button></div></li>`).join('')}</ul>` : `<p class="muted">${t.empty}</p>`}${compareAction}</aside>`;
 }
 function results(browse: boolean) {
     const t = messages[locale];
@@ -644,7 +758,7 @@ function render() {
     const t = messages[locale], current = route();
     document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
     document.title = current === '' ? `${t.brand} · ${t.title.replace(/[。.]$/, '')}` : `${t[current as 'choose'] || t.home} · ${t.brand}`;
-    app.innerHTML = `<header><a class="brand" href="#/"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 64 64" width="36" height="36"><rect x="16" y="6" width="36" height="46" rx="7" class="bi-back" transform="rotate(10 34 29)"/><rect x="10" y="12" width="36" height="46" rx="7" class="bi-front"/><path d="M19 47V35a6 6 0 0 1 12 0v12" class="bi-n"/><circle cx="37" cy="45" r="3" class="bi-dot"/></svg></span>${t.brand}</a><button id="locale" class="locale" aria-label="${locale === 'en' ? '切换中文' : 'Switch to English'}">${locale === 'en' ? '中文' : 'English'}</button></header><nav aria-label="${t.brand}">${(['', 'choose', 'browser', 'check'] as const).map(r => `<a href="#/${r}" ${current === r ? 'aria-current="page"' : ''}>${r ? t[r] : t.home}</a>`).join('')}</nav><main>${!meta ? `<p role="${failed ? 'alert' : 'status'}">${failed ? t.error : t.loading}</p>${failed ? `<button id="retry-meta">${t.retry}</button>` : ''}` : current === '' ? `<section class="hero"><div class="hero-colophon"><span>${t.eyebrow}</span><span>SSA · ${meta.years[0]}–${meta.years[1]}</span></div><h1>${t.title}</h1><p class="intro">${t.intro}</p><a class="primary" href="#/choose">${t.choose} <span aria-hidden="true">↗</span></a><div class="word-art" aria-hidden="true"><span>Oliver</span><span>Charlotte</span><span>James</span><span>Emma</span><span>You.</span></div></section><section class="method"><h2>${t.method}</h2><div class="steps">${(['one', 'two', 'three'] as const).map((key, i) => `<article><span class="step-number">0${i + 1}</span><h3>${t[key]}</h3><p>${t[`${key}Text`]}</p></article>`).join('')}</div></section>` : current === 'check' ? `<section class="panel check-panel"><p class="eyebrow">${t.check}</p><h1>${t.handle}</h1><ol class="handle-steps muted"><li>${t.handleStep1}</li><li>${t.handleStep2}</li><li>${t.handleStep3}</li></ol>${selected.size ? `<fieldset class="handle-shortlist"><legend>${t.quickFill}</legend><div>${[...selected.values()].map(p => `<button type="button" data-fill="${esc(p.name)}">${esc(p.name)}</button>`).join('')}</div></fieldset>` : ''}<form id="handle-form"><label>${t.handleLabel}<input id="handle" required pattern="[A-Za-z0-9_.]{1,30}" maxlength="30" value="${esc(handle)}" autocomplete="off" title="${t.invalid}"></label><button class="primary">${t.checkName}</button></form><div id="profile-links" aria-live="polite"></div></section>${shortlist()}` : current === 'choose' ? choosePage() : `<div class="page-title"><div><p class="eyebrow">${current === 'choose' ? '01 — 02 — 03' : 'SSA / ' + year}</p><h1>${t[current as 'choose']}</h1></div><button id="reset">${t.reset}</button></div><p class="muted guidance">${t.oneText} ${t.twoText} ${t.threeText}</p><section class="panel">${form()}${phoneticForm()}</section><div class="workspace"><section class="panel results"><div class="section-heading"><h2>${shortlistOnly ? t.selected : phoneticInput.trim() ? phoneticText[locale].sorted : t.results}</h2>${current === 'choose' ? `<button id="show-selected">${shortlistOnly ? t.back : `${t.selected} (${selected.size})`}</button>` : ''}</div>${speechSettings()}${shortlistOnly ? shortlist() : `${phoneticInput.trim() ? '' : `<fieldset class="letters"><legend>${t.initial}</legend><div>${['', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(l => `<button data-letter="${l}" aria-pressed="${initial === l}">${l || t.all}</button>`).join('')}</div></fieldset>`}${results(current === 'browser')}`}</section>${shortlist()}</div>`}</main>${meta ? `<footer><a href="${esc(meta.url)}" target="_blank" rel="noopener noreferrer">${t.data} ${meta.years[0]}–${meta.years[1]}</a><p>${t.about}</p></footer>` : ''}`;
+    app.innerHTML = `<header><a class="brand" href="#/"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 64 64" width="36" height="36"><rect x="16" y="6" width="36" height="46" rx="7" class="bi-back" transform="rotate(10 34 29)"/><rect x="10" y="12" width="36" height="46" rx="7" class="bi-front"/><path d="M19 47V35a6 6 0 0 1 12 0v12" class="bi-n"/><circle cx="37" cy="45" r="3" class="bi-dot"/></svg></span>${t.brand}</a><button id="locale" class="locale" aria-label="${locale === 'en' ? '切换中文' : 'Switch to English'}">${locale === 'en' ? '中文' : 'English'}</button></header><nav aria-label="${t.brand}">${(['', 'choose', 'browser', 'compare', 'check'] as const).map(r => `<a href="#/${r}" ${current === r ? 'aria-current="page"' : ''}>${r ? t[r] : t.home}</a>`).join('')}</nav><main>${!meta ? `<p role="${failed ? 'alert' : 'status'}">${failed ? t.error : t.loading}</p>${failed ? `<button id="retry-meta">${t.retry}</button>` : ''}` : current === '' ? `<section class="hero"><div class="hero-colophon"><span>${t.eyebrow}</span><span>SSA · ${meta.years[0]}–${meta.years[1]}</span></div><h1>${t.title}</h1><p class="intro">${t.intro}</p><a class="primary" href="#/choose">${t.choose} <span aria-hidden="true">↗</span></a><div class="word-art" aria-hidden="true"><span>Oliver</span><span>Charlotte</span><span>James</span><span>Emma</span><span>You.</span></div></section><section class="method"><h2>${t.method}</h2><div class="steps">${(['one', 'two', 'three'] as const).map((key, i) => `<article><span class="step-number">0${i + 1}</span><h3>${t[key]}</h3><p>${t[`${key}Text`]}</p></article>`).join('')}</div></section>` : current === 'check' ? `<section class="panel check-panel"><p class="eyebrow">${t.check}</p><h1>${t.handle}</h1><ol class="handle-steps muted"><li>${t.handleStep1}</li><li>${t.handleStep2}</li><li>${t.handleStep3}</li></ol>${selected.size ? `<fieldset class="handle-shortlist"><legend>${t.quickFill}</legend><div>${[...selected.values()].map(p => `<button type="button" data-fill="${esc(p.name)}">${esc(p.name)}</button>`).join('')}</div></fieldset>` : ''}<form id="handle-form"><label>${t.handleLabel}<input id="handle" required pattern="[A-Za-z0-9_.]{1,30}" maxlength="30" value="${esc(handle)}" autocomplete="off" title="${t.invalid}"></label><button class="primary">${t.checkName}</button></form><div id="profile-links" aria-live="polite"></div></section>${shortlist()}` : current === 'compare' ? comparePage() : current === 'choose' ? choosePage() : `<div class="page-title"><div><p class="eyebrow">${current === 'choose' ? '01 — 02 — 03' : 'SSA / ' + year}</p><h1>${t[current as 'choose']}</h1></div><button id="reset">${t.reset}</button></div><p class="muted guidance">${t.oneText} ${t.twoText} ${t.threeText}</p><section class="panel">${form()}${phoneticForm()}</section><div class="workspace"><section class="panel results"><div class="section-heading"><h2>${shortlistOnly ? t.selected : phoneticInput.trim() ? phoneticText[locale].sorted : t.results}</h2>${current === 'choose' ? `<button id="show-selected">${shortlistOnly ? t.back : `${t.selected} (${selected.size})`}</button>` : ''}</div>${speechSettings()}${shortlistOnly ? shortlist() : `${phoneticInput.trim() ? '' : `<fieldset class="letters"><legend>${t.initial}</legend><div>${['', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(l => `<button data-letter="${l}" aria-pressed="${initial === l}">${l || t.all}</button>`).join('')}</div></fieldset>`}${results(current === 'browser')}`}</section>${shortlist()}</div>`}</main>${meta ? `<footer><a href="${esc(meta.url)}" target="_blank" rel="noopener noreferrer">${t.data} ${meta.years[0]}–${meta.years[1]}</a><p>${t.about}</p></footer>` : ''}`;
     bind();
     idle(schedulePrebuild);
 }
@@ -703,6 +817,164 @@ function bind() {
     on('handle-form', e => { e.preventDefault(); handle = (document.getElementById('handle') as HTMLInputElement).value; profileLinks(); }, 'submit');
     if (route() === 'check' && handle)
         profileLinks();
+
+    document.querySelectorAll<HTMLAnchorElement>('[data-open-compare="shortlist"]').forEach(a => a.onclick = () => {
+        if (compareShared) {
+            compareShared = null;
+            compareSharedImported = false;
+            history.replaceState(null, '', location.pathname + '#/compare');
+        }
+        compareCustomTouched = false;
+        compareAddError = '';
+        compareFocused = null;
+        compareInspectYear = null;
+    });
+
+    if (route() === 'compare') {
+        const yearInput = document.getElementById('compare-year') as HTMLInputElement | null;
+        yearInput?.addEventListener('change', () => {
+            if (!yearInput.checkValidity()) { yearInput.reportValidity(); return; }
+            year = Number(yearInput.value);
+            compareInspectYear = year;
+            void ensureCompareData();
+            render();
+        });
+        document.querySelectorAll<HTMLInputElement>('[name="compare-gender"]').forEach(input => input.onchange = () => {
+            compareGender = input.value as CompareGender;
+            render();
+        });
+        on('compare-retry', () => { trendFailed = false; void ensureCompareData(); });
+        on('compare-share', () => {
+            const url = buildShareUrl(location.href, { names: activeCompareNames(), year, gender: compareGender });
+            const btn = document.getElementById('compare-share');
+            if (btn) btn.dataset.shareUrl = url;
+            const finish = () => {
+                compareShareCopied = true;
+                window.clearTimeout(compareShareTimer);
+                compareShareTimer = window.setTimeout(() => { compareShareCopied = false; if (route() === 'compare') render(); }, 2500);
+                render();
+                const updatedBtn = document.getElementById('compare-share');
+                if (updatedBtn) updatedBtn.dataset.shareUrl = url;
+            };
+            if (navigator.clipboard?.writeText) {
+                navigator.clipboard.writeText(url).then(finish, finish);
+            } else {
+                finish();
+            }
+        });
+        on('compare-import-shared', () => {
+            if (!compareShared || !trendDataset) return;
+            const yearData = compareYearCache.get(year);
+            for (const name of compareShared.names) {
+                if (selected.has(name)) continue;
+                const g = resolveNameGender(name, compareGender, trendDataset);
+                const row = yearData?.[g].get(name.toLowerCase());
+                selected.set(name, row ?? { name, gender: g, rank: 1, occurrences: 0 });
+            }
+            saveShortlist();
+            compareSharedImported = true;
+            render();
+        });
+        on('compare-exit-shared', () => {
+            compareShared = null;
+            compareSharedImported = false;
+            compareCustomTouched = false;
+            compareAddError = '';
+            compareFocused = null;
+            compareInspectYear = null;
+            history.replaceState(null, '', location.pathname + '#/compare');
+            render();
+        });
+        document.querySelectorAll<HTMLButtonElement>('[data-compare-remove]').forEach(b => b.onclick = () => {
+            const target = b.dataset.compareRemove!.toLowerCase();
+            if (compareShared) {
+                compareShared = { ...compareShared, names: compareShared.names.filter(n => n.toLowerCase() !== target) };
+            } else {
+                compareNames = activeCompareNames().filter(n => n.toLowerCase() !== target);
+                compareCustomTouched = true;
+            }
+            if (compareFocused?.toLowerCase() === target) compareFocused = null;
+            compareAddError = '';
+            render();
+        });
+        document.querySelectorAll<HTMLButtonElement>('[data-compare-add]').forEach(b => b.onclick = () => {
+            const name = b.dataset.compareAdd!;
+            const next = normalizeCompareNames([...activeCompareNames(), name], MAX_COMPARE);
+            if (compareShared) compareShared = { ...compareShared, names: next };
+            else { compareNames = next; compareCustomTouched = true; }
+            compareAddError = '';
+            render();
+        });
+        on('compare-add-form', e => {
+            e.preventDefault();
+            const input = document.getElementById('compare-add-input') as HTMLInputElement | null;
+            if (!input) return;
+            const clean = normalizeName(input.value);
+            const c = compareMessages[locale];
+            if (!clean) { compareAddError = c.notFound; render(); return; }
+            const currentNames = activeCompareNames();
+            if (currentNames.some(n => n.toLowerCase() === clean.toLowerCase())) {
+                compareAddError = c.alreadyAdded; render(); return;
+            }
+            if (trendDataset) {
+                const lower = clean.toLowerCase();
+                const matchKey =
+                    Object.keys(trendDataset.male).find(k => k.toLowerCase() === lower) ??
+                    Object.keys(trendDataset.female).find(k => k.toLowerCase() === lower);
+                if (!matchKey) { compareAddError = c.notFound; render(); return; }
+                const next = normalizeCompareNames([...currentNames, matchKey], MAX_COMPARE);
+                if (compareShared) compareShared = { ...compareShared, names: next };
+                else { compareNames = next; compareCustomTouched = true; }
+            }
+            compareAddError = '';
+            render();
+        }, 'submit');
+        document.querySelectorAll<HTMLButtonElement>('[data-compare-preset]').forEach(b => b.onclick = () => {
+            const presetNames = normalizeCompareNames(b.dataset.comparePreset!.split(','), MAX_COMPARE);
+            if (compareShared) {
+                compareShared = null;
+                compareSharedImported = false;
+                history.replaceState(null, '', location.pathname + '#/compare');
+            }
+            compareNames = presetNames;
+            compareCustomTouched = true;
+            compareFocused = null;
+            compareAddError = '';
+            void ensureCompareData();
+            render();
+        });
+        document.querySelectorAll<HTMLButtonElement>('[data-focus-name]').forEach(b => b.onclick = () => {
+            const n = b.dataset.focusName!;
+            compareFocused = compareFocused === n ? null : n;
+            render();
+        });
+        document.querySelectorAll<SVGRectElement>('[data-inspect-year]').forEach(rect => {
+            const updateInspect = () => {
+                const y = Number(rect.dataset.inspectYear);
+                if (Number.isInteger(y) && y !== (compareInspectYear ?? year)) {
+                    compareInspectYear = y;
+                    render();
+                }
+            };
+            rect.addEventListener('click', updateInspect);
+            rect.addEventListener('mouseenter', updateInspect);
+            rect.addEventListener('keydown', e => {
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); updateInspect(); }
+            });
+        });
+        document.querySelectorAll<HTMLButtonElement>('[data-compare-save]').forEach(b => b.onclick = () => {
+            const name = b.dataset.compareSave!;
+            const g = (b.dataset.gender === 'female' ? 'female' : 'male') as Person['gender'];
+            if (selected.has(name)) {
+                selected.delete(name);
+            } else {
+                const row = compareYearCache.get(year)?.[g].get(name.toLowerCase());
+                selected.set(name, row ?? { name, gender: g, rank: 1, occurrences: 0 });
+            }
+            saveShortlist();
+            render();
+        });
+    }
 }
 function profileLinks() {
     const target = document.getElementById('profile-links');
@@ -734,6 +1006,13 @@ async function start() {
     try {
         meta = await json<Meta>('data/meta.json');
         year = Math.max(meta.years[0], Math.min(2025, meta.years[1]));
+        const parsedShare = parseShareParams(location.search, meta.years);
+        if (parsedShare) {
+            compareShared = parsedShare;
+            compareGender = parsedShare.gender;
+            if (parsedShare.year !== null) year = parsedShare.year;
+            if (location.hash !== '#/compare') history.replaceState(null, '', location.pathname + location.search + '#/compare');
+        }
         ensureNames();
         render();
     }
