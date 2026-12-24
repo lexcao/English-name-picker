@@ -1829,3 +1829,17 @@ body.overview-flying .choose-page { overflow:visible }
   .era-rare { background: #3c2433; color: #e5bdd6; }
   .compare-error { color: #f39a8c; }
 }
+.surname-form { border-top:1px solid var(--line); margin-top:20px; padding-top:18px; max-width:720px; min-width:0 }
+.surname-form > label { font-size:.9rem; font-weight:700; color:var(--text) }
+.surname-form > p { color:var(--muted); font-size:.8rem; line-height:1.7; overflow-wrap:anywhere }
+.surname-pairing { min-width:0; border-top:1px solid var(--line); margin-top:12px; padding-top:10px; color:var(--muted); font-size:.78rem; line-height:1.55; overflow-wrap:anywhere }
+.surname-pairing p { margin:0 0 10px; color:var(--text) }
+.surname-preview { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px }
+.surname-preview span { color:var(--muted) }
+.surname-preview strong { font-size:1rem; color:var(--text) }
+.surname-pairing ul { list-style:none; margin:0; padding:0; display:grid; gap:8px }
+.surname-pairing li { min-width:0; overflow-wrap:anywhere }
+.surname-pairing li > div { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:2px; color:var(--text) }
+.surname-level { border:1px solid var(--line); border-radius:999px; padding:0 7px; color:var(--accent); font-size:.7rem }
+.surname-level.attention { color:var(--text); border-color:var(--accent); font-weight:700 }
+.surname-pairing small { font-size:.75rem }

@@ -13,6 +13,8 @@ export function setDictionary(raw: string) {
         for (const char of chars) dictionary.set(char, variants);
     }
 }
+export function lookupChar(c: string): string[] | undefined { return dictionary.get(c)?.slice(); }
+export const pinyinSyllable = (text: string): Syllable => pySyllable(text);
 const surnames: Record<string,string> = {单:'shan',曾:'zeng',乐:'yue',仇:'qiu',区:'ou',解:'xie',查:'zha',朴:'piao',重:'chong'};
 const givenDefaults: Record<string,string> = {行:'xing',乐:'le',长:'chang',重:'zhong',朝:'chao',柏:'bai',茜:'qian',茹:'ru'};
 export function normalizePinyin(s: string) { return s.toLowerCase().replace(/u\u0308/g, 'v').replace(/ü/g, 'v').normalize('NFD').replace(/u\u0308/g, 'v').replace(/[\u0300-\u036f]/g, '').replace(/[1-5]/g, ''); }
@@ -157,7 +159,7 @@ export function recommend<T extends {name:string; rank:number; occurrences:numbe
 }
 
 /** Human-readable Latin spelling of a phoneme sequence, for display only. */
-const readableMap: [string, string][] = [['tɕʰ','q'],['tɕ','j'],['ʈʂʰ','ch'],['ʈʂ','zh'],['dʒ','j'],['tʃ','ch'],['tsʰ','c'],['ts','z'],['ɕ','x'],['ʂ','sh'],['ʃ','sh'],['ʐ','r'],['θ','th'],['ŋ','ng'],['Y','y'],['W','w'],['iɑ','ia'],['iɛ','ie'],['iou','iu'],['ueɪ','uei'],['ɑʊ','ao'],['aʊ','ao'],['aɪ','ai'],['eɪ','ei'],['oʊ','o'],['ɔɪ','oi'],['ɑ','a'],['ɒ','o'],['ɔ','o'],['ɛ','e'],['æ','a'],['ə','e'],['ʌ','a'],['ɪ','i'],['ʊ','u'],['ɚ','er'],['ɝ','er'],['ɿ','i'],['ʅ','i'],['ɤ','e'],['y','yu']];
+const readableMap: [string, string][] = [['tɕʰ','q'],['tɕ','j'],['ʈʂʰ','ch'],['ʈʂ','zh'],['dʒ','j'],['tʃ','ch'],['tsʰ','c'],['ts','z'],['ɕ','x'],['ʂ','sh'],['ʃ','sh'],['ʐ','r'],['θ','th'],['ð','th'],['ʒ','zh'],['ɹ','r'],['ŋ','ng'],['Y','y'],['W','w'],['iɑ','ia'],['iɛ','ie'],['iou','iu'],['ueɪ','uei'],['ɑʊ','ao'],['aʊ','ao'],['aɪ','ai'],['eɪ','ei'],['oʊ','o'],['ɔɪ','oi'],['ɑ','a'],['ɒ','o'],['ɔ','o'],['ɛ','e'],['æ','a'],['ə','e'],['ʌ','a'],['ɪ','i'],['ʊ','u'],['ɚ','er'],['ɝ','er'],['ɿ','i'],['ʅ','i'],['ɤ','e'],['y','yu']];
 export function readableSound(s: string): string {
     let out = '';
     outer: for (let i = 0; i < s.length;) {

@@ -173,6 +173,8 @@ export interface CompareViewState {
   dataset: TrendDataset | null;
   speechSupported: boolean;
   speechHtml: string;
+  surnameHtml: string;
+  pairingHtml: (name: string) => string;
 }
 
 function renderTrendChart(state: CompareViewState): string {
@@ -326,6 +328,7 @@ function renderCards(state: CompareViewState): string {
             </div>
             <span class="era-tag era-${item.eraTag}">${tag.label}</span>
           </div>
+          ${state.pairingHtml(item.name)}
           <p class="compare-era-desc">${tag.desc}</p>
           <dl class="compare-stats">
             <div>
@@ -428,6 +431,7 @@ export function renderComparePage(state: CompareViewState): string {
     <p class="muted guidance">${c.subtitle}</p>
     ${sharedBanner}
     <section class="panel compare-controls-panel">
+      ${state.surnameHtml}
       <div class="compare-controls">
         <label class="compare-year-field">
           <span>${c.birthYear}</span>
