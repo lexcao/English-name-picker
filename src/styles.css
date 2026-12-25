@@ -1843,3 +1843,34 @@ body.overview-flying .choose-page { overflow:visible }
 .surname-level { border:1px solid var(--line); border-radius:999px; padding:0 7px; color:var(--accent); font-size:.7rem }
 .surname-level.attention { color:var(--text); border-color:var(--accent); font-weight:700 }
 .surname-pairing small { font-size:.75rem }
+
+/* 语音口音/语速、昵称与职场预览 */
+.speech-panel { min-width:0; border-bottom:1px solid var(--line); padding:0 0 16px; margin-bottom:20px }
+.speech-panel .speech { border-bottom:0; padding-bottom:0; margin-bottom:0; margin-top:10px }
+.voice-modes { display:flex; flex-wrap:wrap; gap:10px 24px; align-items:center }
+.voice-mode { display:flex; align-items:center; gap:10px; min-width:0 }
+.voice-mode-label { font-size:.72rem; color:var(--muted); letter-spacing:.04em }
+.voice-mode-options { display:inline-flex; border:1px solid var(--line); border-radius:999px; padding:2px; gap:2px }
+.voice-mode-options button { border:0; background:transparent; border-radius:999px; padding:6px 12px; font-size:.78rem; color:var(--muted); cursor:pointer; white-space:nowrap }
+.voice-mode-options button[aria-pressed=true] { background:var(--soft); color:var(--accent); font-weight:650 }
+.voice-mode-options button:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+.speech-status { margin:10px 0 0; font-size:.78rem; line-height:1.6; color:var(--text) }
+.speech-status[hidden] { display:none }
+.compare-controls .speech-panel { flex:1 1 100%; margin-bottom:0; padding-bottom:0; border-bottom:0 }
+.speak-slow { font-size:.75rem }
+.name-extras { min-width:0; border-top:1px solid var(--line); margin-top:12px; padding-top:10px; font-size:.78rem; line-height:1.55; color:var(--muted); overflow-wrap:anywhere }
+.nickname-line { display:flex; flex-wrap:wrap; gap:4px 10px; margin:0 0 8px; align-items:baseline }
+.extras-label { color:var(--muted) }
+.nickname-value { color:var(--text); font-weight:600 }
+.nickname-value.is-empty { color:var(--muted); font-weight:400 }
+.workplace-preview summary { cursor:pointer; color:var(--text); font-weight:600; display:flex; flex-wrap:wrap; gap:4px 8px; align-items:baseline }
+.workplace-preview summary small { color:var(--muted); font-weight:400 }
+.workplace-preview dl { margin:10px 0 0; display:grid; gap:10px }
+.workplace-preview dl > div { min-width:0 }
+.workplace-preview dt { font-size:.7rem; color:var(--muted); margin-bottom:3px }
+.workplace-preview dd { margin:0; display:flex; flex-direction:column; gap:2px; color:var(--text) }
+.workplace-preview code { font-size:.78rem; overflow-wrap:anywhere }
+.resume-head strong { font-family:var(--font-name); font-size:1.05rem; font-weight:600 }
+.signature { border-left:2px solid var(--line); padding-left:10px }
+.extras-note { display:block; margin-top:8px; font-size:.72rem }
+.compare-card .name-extras { margin-bottom:12px }
