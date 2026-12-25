@@ -1,4 +1,6 @@
 import { surnameForm, pairingHtml } from './surname-view';
+import { nicknameWorkplaceHtml, resolvedSurnamePinyin } from './extras-view';
+import { accentFromLang, accentLang, isAccent, isSpeed, missingAccentMessage, pickVoice, speechErrorMessage, speechRate, spokenText, unsupportedMessage, type Accent, type Speed } from './voice';
 import { buildRows, rowDuration, lerp, smoothstep, springStep, nearestCenter } from './overview';
 import './styles.css';
 import { parseInput, recommend, setDictionary, readableSound } from './phonetic';
@@ -206,6 +208,7 @@ function comparePage(): string {
         speechHtml: speechSettings(),
         surnameHtml: surnameForm(surnameInput, phoneticReady, locale),
         pairingHtml: (name: string) => pairingHtml(name, surnameInput, phoneticReady, locale),
+        extrasHtml: (name: string) => nicknameWorkplaceHtml(name, surnameInput, phoneticReady, locale),
     });
 }
 
@@ -224,17 +227,37 @@ let voiceURI = '';
 let handle = '';
 let shortlistOnly = false;
 let speechOpen = false;
+let voiceAccent: Accent = isAccent(read('voiceAccent')) ? read('voiceAccent') as Accent : 'en-US';
+let voiceSpeed: Speed = isSpeed(read('voiceSpeed')) ? read('voiceSpeed') as Speed : 'normal';
+let speechNotice = '';
+if (isAccent(read('voiceAccent'))) speechLang = voiceAccent;
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 function route() { const value = location.hash.replace(/^#\/?/, ''); if (['choose', 'browser', 'compare', 'check'].includes(value)) return value; if (compareShared && !value) return 'compare'; return ''; }
-function speak(name: string) {
-    if (!synth)
+function speak(name: string, options: { slow?: boolean; withSurname?: boolean } = {}) {
+    const surname = options.withSurname ? resolvedSurnamePinyin(surnameInput, phoneticReady) : null;
+    const text = spokenText(name, surname);
+    if (!synth) {
+        setSpeechNotice(unsupportedMessage(locale));
         return;
+    }
     synth.cancel();
-    const utterance = new SpeechSynthesisUtterance(name);
-    utterance.lang = speechLang;
-    utterance.voice = voices.find(v => v.voiceURI === voiceURI) ?? null;
+    const utterance = new SpeechSynthesisUtterance(text);
+    const accent = accentFromLang(speechLang);
+    utterance.lang = accent ? accentLang(accent) : speechLang;
+    utterance.rate = speechRate(options.slow ? 'slow' : voiceSpeed);
+    utterance.voice = accent ? pickVoice(voices, accent, voiceURI) : voices.find(v => v.voiceURI === voiceURI) ?? null;
+    utterance.onerror = (event) => {
+        if (event.error === 'canceled' || event.error === 'interrupted')
+            return;
+        setSpeechNotice(speechErrorMessage(locale));
+    };
+    setSpeechNotice(accent ? missingAccentMessage(voices, accent, locale) : '');
     synth.speak(utterance);
+}
+function setSpeechNotice(message: string) {
+    speechNotice = message;
+    document.querySelectorAll<HTMLElement>('.speech-status').forEach(el => { el.textContent = message; el.hidden = !message; });
 }
 async function json<T>(path: string): Promise<T> {
     const response = await fetch(`${import.meta.env.BASE_URL}${path}`);
@@ -269,12 +292,21 @@ async function load() {
         }
     }
 }
+function voiceModes() {
+    const zh = locale === 'zh';
+    const accent = accentFromLang(speechLang);
+    const group = (label: string, buttons: string) => '<div class="voice-mode" role="group" aria-label="' + label + '"><span class="voice-mode-label">' + label + '</span><div class="voice-mode-options">' + buttons + '</div></div>';
+    const accents = ([['en-US', zh ? '美式' : 'American'], ['en-GB', zh ? '英式' : 'British']] as const).map(([a, l]) => '<button type="button" data-accent="' + a + '" aria-pressed="' + (accent === a) + '">' + l + '</button>').join('');
+    const speeds = ([['normal', zh ? '正常' : 'Normal'], ['slow', zh ? '慢速跟读' : 'Slow']] as const).map(([sp, l]) => '<button type="button" data-speed="' + sp + '" aria-pressed="' + (voiceSpeed === sp) + '">' + l + '</button>').join('');
+    const status = speechNotice || (synth ? missingAccentMessage(voices, accent ?? voiceAccent, locale) : '');
+    return '<div class="voice-modes">' + group(zh ? '口音' : 'Accent', accents) + group(zh ? '语速' : 'Speed', speeds) + '</div><p class="speech-status" role="status" aria-live="polite" ' + (status ? '' : 'hidden') + '>' + esc(status) + '</p>';
+}
 function speechSettings() {
     const t = messages[locale];
     if (!synth)
-        return `<details class="speech" ${speechOpen ? 'open' : ''}><summary>${t.speech}</summary><p>${t.unsupported}</p></details>`;
-    const langs = [...new Set([speechLang, ...voices.map(v => v.lang)])].sort();
-    return `<details class="speech" ${speechOpen ? 'open' : ''}><summary>${t.speech}</summary><div class="speech-fields"><label class="toggle"><input id="speech-enabled" type="checkbox" ${speechEnabled ? 'checked' : ''}>${t.enabled}</label><label>${t.language}<select id="speech-lang">${langs.map(l => `<option ${l === speechLang ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label><label>${t.voice}<select id="speech-voice"><option value="">${t.defaultVoice}</option>${voices.filter(v => v.lang === speechLang).map(v => `<option value="${esc(v.voiceURI)}" ${v.voiceURI === voiceURI ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label></div>${!voices.length ? `<p>${t.noVoices}</p>` : ''}</details>`;
+        return '<div class="speech-panel">' + voiceModes() + '<details class="speech" ' + (speechOpen ? 'open' : '') + '><summary>' + t.speech + '</summary><p>' + t.unsupported + '</p></details></div>';
+    const langs = [...new Set([speechLang, 'en-US', 'en-GB', ...voices.map(v => v.lang)])].sort();
+    return '<div class="speech-panel">' + voiceModes() + '<details class="speech" ' + (speechOpen ? 'open' : '') + '><summary>' + t.speech + '</summary><div class="speech-fields"><label class="toggle"><input id="speech-enabled" type="checkbox" ' + (speechEnabled ? 'checked' : '') + '>' + t.enabled + '</label><label>' + t.language + '<select id="speech-lang">' + langs.map(l => '<option ' + (l === speechLang ? 'selected' : '') + '>' + esc(l) + '</option>').join('') + '</select></label><label>' + t.voice + '<select id="speech-voice"><option value="">' + t.defaultVoice + '</option>' + voices.filter(v => v.lang === speechLang).map(v => '<option value="' + esc(v.voiceURI) + '" ' + (v.voiceURI === voiceURI ? 'selected' : '') + '>' + esc(v.name) + '</option>').join('') + '</select></label></div>' + (!voices.length ? '<p>' + t.noVoices + '</p>' : '') + '</details></div>';
 }
 function form() {
     const t = messages[locale];
@@ -294,7 +326,7 @@ function phoneticResults() {
     const parsed=parseInput(phoneticInput);
     if (!parsed) return `<p class="status" role="alert">${p.invalid}</p>`;
     const matches=recommend(parsed,rows);
-    return `<p class="phonetic-parsed">${esc(phoneticInput.trim())} → ${esc(parsed.pinyin)} · ${parsed.given ? p.given : p.whole}</p>${parsed.fallback ? `<p class="phonetic-note">${p.fallback}</p>` : ''}${parsed.unknown ? `<p class="phonetic-note">${p.unknown}${esc(parsed.unknown)}</p>` : ''}<div class="phonetic-grid">${matches.slice(0,phoneticVisible).map(({person, sounds, score, onset, vowel, rhythm}) => `<article class="phonetic-card"><div class="phonetic-card-top"><h3>${esc(person.name)}</h3><span class="phonetic-score">${score} · ${score >= 75 ? p.high : p.medium}</span></div><p class="phonetic-meta">#${person.rank} · ${t[person.gender]} · ${person.occurrences.toLocaleString(locale)} ${t.count}</p><p class="phonetic-sound">${p.approximate}: ${esc(sounds.map(s => readableSound(s.onset + s.vowel + s.coda)).join(' · '))}</p><p class="phonetic-reason">${[onset >= .65 ? (locale === 'zh' ? `起始音 ${esc(readableSound(parsed.syllables[0].onset) || '元音')} ${onset === 1 ? '相同' : '相近'}` : p.onset) : '', vowel >= .6 ? (locale === 'zh' ? `元音 ${esc(readableSound(parsed.syllables[0].vowel))} 接近` : p.vowel) : '', rhythm ? (locale === 'zh' ? `同为 ${sounds.length} 音节` : p.rhythm) : ''].filter(Boolean).join(' · ') || (locale === 'zh' ? '整体读音近似' : 'Similar overall sound')}</p><div class="phonetic-actions"><button data-speak="${esc(person.name)}" aria-label="${t.listen} ${esc(person.name)}">♪ ${t.hearIt}</button><button data-select="${esc(person.name)}" data-gender="${person.gender}" aria-pressed="${selected.has(person.name)}">${selected.has(person.name) ? '✓ '+p.saved : '+ '+p.save}</button></div>${pairingHtml(person.name, surnameInput, phoneticReady, locale)}</article>`).join('')}</div>${phoneticVisible < matches.length ? `<button id="phonetic-more" class="load-more">${t.more}</button>` : ''}`;
+    return `<p class="phonetic-parsed">${esc(phoneticInput.trim())} → ${esc(parsed.pinyin)} · ${parsed.given ? p.given : p.whole}</p>${parsed.fallback ? `<p class="phonetic-note">${p.fallback}</p>` : ''}${parsed.unknown ? `<p class="phonetic-note">${p.unknown}${esc(parsed.unknown)}</p>` : ''}<div class="phonetic-grid">${matches.slice(0,phoneticVisible).map(({person, sounds, score, onset, vowel, rhythm}) => `<article class="phonetic-card"><div class="phonetic-card-top"><h3>${esc(person.name)}</h3><span class="phonetic-score">${score} · ${score >= 75 ? p.high : p.medium}</span></div><p class="phonetic-meta">#${person.rank} · ${t[person.gender]} · ${person.occurrences.toLocaleString(locale)} ${t.count}</p><p class="phonetic-sound">${p.approximate}: ${esc(sounds.map(s => readableSound(s.onset + s.vowel + s.coda)).join(' · '))}</p><p class="phonetic-reason">${[onset >= .65 ? (locale === 'zh' ? `起始音 ${esc(readableSound(parsed.syllables[0].onset) || '元音')} ${onset === 1 ? '相同' : '相近'}` : p.onset) : '', vowel >= .6 ? (locale === 'zh' ? `元音 ${esc(readableSound(parsed.syllables[0].vowel))} 接近` : p.vowel) : '', rhythm ? (locale === 'zh' ? `同为 ${sounds.length} 音节` : p.rhythm) : ''].filter(Boolean).join(' · ') || (locale === 'zh' ? '整体读音近似' : 'Similar overall sound')}</p><div class="phonetic-actions"><button data-speak="${esc(person.name)}" data-speak-surname aria-label="${t.listen} ${esc(person.name)}">♪ ${t.hearIt}</button><button type="button" class="speak-slow" data-speak="${esc(person.name)}" data-speak-surname data-speak-slow aria-label="${locale === 'zh' ? '慢速跟读' : 'Listen slowly'} ${esc(person.name)}">${locale === 'zh' ? '慢速' : 'Slow'}</button><button data-select="${esc(person.name)}" data-gender="${person.gender}" aria-pressed="${selected.has(person.name)}">${selected.has(person.name) ? '✓ '+p.saved : '+ '+p.save}</button></div>${pairingHtml(person.name, surnameInput, phoneticReady, locale)}${nicknameWorkplaceHtml(person.name, surnameInput, phoneticReady, locale)}</article>`).join('')}</div>${phoneticVisible < matches.length ? `<button id="phonetic-more" class="load-more">${t.more}</button>` : ''}`;
 }
 function shortlist() {
     const t = messages[locale], c = compareMessages[locale];
@@ -813,7 +845,8 @@ function bind() {
         render();
     });
     document.querySelectorAll<HTMLButtonElement>('[data-remove]').forEach(b => b.onclick = () => { selected.delete(b.dataset.remove!); saveShortlist(); render(); });
-    document.querySelectorAll<HTMLButtonElement>('[data-speak]').forEach(b => { b.disabled = !synth; b.onclick = () => speak(b.dataset.speak!); });
+    document.querySelectorAll<HTMLButtonElement>('[data-speak]').forEach(b => { b.disabled = !synth; b.onclick = () => speak(b.dataset.speak!, { slow: b.hasAttribute('data-speak-slow'), withSurname: b.hasAttribute('data-speak-surname') }); });
+    bindVoiceModes();
     document.querySelectorAll<HTMLButtonElement>('[data-handle]').forEach(b => b.onclick = () => { handle = b.dataset.handle!.toLowerCase(); location.hash = '/check'; if (route() === 'check') {
         render();
         profileLinks();
@@ -999,17 +1032,22 @@ function profileLinks() {
 }
 function updateSpeech() {
     // Update only settings so asynchronous voice discovery never discards form edits or focus.
-    const details = document.querySelector<HTMLDetailsElement>('.speech');
+    const details = document.querySelector<HTMLElement>('.speech-panel');
     if (details) {
-        const open = details.open;
+        const open = details.querySelector('details')?.open ?? speechOpen;
         details.outerHTML = speechSettings();
         document.querySelector<HTMLDetailsElement>('.speech')!.open = open;
         document.querySelector<HTMLDetailsElement>('.speech')!.addEventListener('toggle', e => { speechOpen = (e.target as HTMLDetailsElement).open; });
+        bindVoiceModes();
         const enabled = document.querySelector<HTMLInputElement>('#speech-enabled');
         enabled?.addEventListener('change', () => { speechEnabled = enabled.checked; });
-        document.querySelector('#speech-lang')?.addEventListener('change', e => { speechLang = (e.target as HTMLSelectElement).value; voiceURI = ''; updateSpeech(); });
+        document.querySelector('#speech-lang')?.addEventListener('change', e => { speechLang = (e.target as HTMLSelectElement).value; voiceURI = ''; const a = accentFromLang(speechLang); if (a) { voiceAccent = a; save('voiceAccent', a); } speechNotice = ''; updateSpeech(); });
         document.querySelector('#speech-voice')?.addEventListener('change', e => { voiceURI = (e.target as HTMLSelectElement).value; });
     }
+}
+function bindVoiceModes() {
+    document.querySelectorAll<HTMLButtonElement>('[data-accent]').forEach(b => b.onclick = () => { voiceAccent = b.dataset.accent as Accent; speechLang = voiceAccent; voiceURI = ''; save('voiceAccent', voiceAccent); speechNotice = ''; render(); });
+    document.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach(b => b.onclick = () => { voiceSpeed = b.dataset.speed as Speed; save('voiceSpeed', voiceSpeed); render(); });
 }
 synth?.addEventListener('voiceschanged', () => { voices = synth.getVoices(); updateSpeech(); });
 voices = synth?.getVoices() ?? [];

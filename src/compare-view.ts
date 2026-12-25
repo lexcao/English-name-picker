@@ -175,6 +175,7 @@ export interface CompareViewState {
   speechHtml: string;
   surnameHtml: string;
   pairingHtml: (name: string) => string;
+  extrasHtml: (name: string) => string;
 }
 
 function renderTrendChart(state: CompareViewState): string {
@@ -329,6 +330,7 @@ function renderCards(state: CompareViewState): string {
             <span class="era-tag era-${item.eraTag}">${tag.label}</span>
           </div>
           ${state.pairingHtml(item.name)}
+          ${state.extrasHtml(item.name)}
           <p class="compare-era-desc">${tag.desc}</p>
           <dl class="compare-stats">
             <div>
@@ -345,7 +347,8 @@ function renderCards(state: CompareViewState): string {
             </div>
           </dl>
           <div class="compare-card-actions">
-            <button type="button" data-speak="${esc(item.name)}" ${!state.speechSupported ? 'disabled' : ''}>♪ ${c.hearIt}</button>
+            <button type="button" data-speak="${esc(item.name)}" data-speak-surname ${!state.speechSupported ? 'disabled' : ''}>♪ ${c.hearIt}</button>
+            <button type="button" class="speak-slow" data-speak="${esc(item.name)}" data-speak-surname data-speak-slow ${!state.speechSupported ? 'disabled' : ''}>${state.locale === 'zh' ? '慢速' : 'Slow'}</button>
             <button type="button" data-handle="${esc(item.name)}">↗ ${c.checkHandle}</button>
             <button type="button" class="compare-save-btn${isSaved ? ' is-saved' : ''}" data-compare-save="${esc(item.name)}" data-gender="${item.gender}" aria-pressed="${isSaved}">${isSaved ? '✓ ' + c.savedShortlist : '+ ' + c.saveShortlist}</button>
           </div>
