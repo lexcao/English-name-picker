@@ -470,17 +470,8 @@ export function recommendByMeaning(
           englishHit = true;
         }
       }
-      if (!englishHit) {
-        for (const th of themesForTokens(parsed.directTokens)) {
-          const hitKw = entryTokens.find(kw => th.enTerms.some(et => stemMatch(et, kw)));
-          if (hitKw) {
-            score += 5;
-            matchedTokens.add(hitKw);
-            englishHit = true;
-            matchedThemes.set(th.id, { id: th.id, labelZh: th.labelZh, labelEn: th.labelEn });
-          }
-        }
-      }
+      // English input matches only the entered word or its inflection in the displayed etymology.
+      // Do not expand through the manual theme table.
     }
 
     if (score <= 0 || matchedTokens.size === 0) continue;

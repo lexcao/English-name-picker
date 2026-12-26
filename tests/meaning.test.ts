@@ -206,3 +206,24 @@ test('xyzzy is not treated as meaning evidence', () => {
   const wisdom = parseMeaningInput('wisdom', unihanDataset.chars);
   assert.ok(wisdom?.hasEvidence);
 });
+
+test('English bright and grace do not use theme expansion', () => {
+  const bright = recommendByMeaning(parseMeaningInput('bright', unihanDataset.chars)!, nameDataset.entries, { gender: 'all', yearRows: rows1995 });
+  const brightNames = bright.map(m => m.entry.name);
+  for (const bad of ['Barry', 'Whitney', 'Jade', 'Margaret', 'Catherine']) {
+    assert.ok(!brightNames.includes(bad), 'bright should not include ' + bad + ': ' + brightNames.join(', '));
+  }
+  assert.ok(brightNames.includes('Clara') || brightNames.includes('Albert'), brightNames.join(', '));
+  for (const m of bright) {
+    const gloss = (m.reasonZh.match(/词源义为 “([^”]+)”/) || [])[1] || '';
+    assert.ok(/bright/i.test(gloss) || /bright/i.test(m.entry.etymology), m.entry.name + ' ' + gloss);
+    assert.ok(m.entry.etymology.toLowerCase().includes(gloss.toLowerCase().split(';')[0].trim()), m.entry.name + ' gloss not in etymology');
+  }
+
+  const grace = recommendByMeaning(parseMeaningInput('grace', unihanDataset.chars)!, nameDataset.entries, { gender: 'all', yearRows: rows1995 });
+  const graceNames = grace.map(m => m.entry.name);
+  for (const bad of ['Aubrey', 'Blake']) {
+    assert.ok(!graceNames.includes(bad), 'grace should not include ' + bad + ': ' + graceNames.join(', '));
+  }
+  assert.ok(graceNames.includes('Grace') || graceNames.includes('Hannah'), graceNames.join(', '));
+});

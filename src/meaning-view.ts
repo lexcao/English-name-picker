@@ -164,7 +164,7 @@ export function renderMeaningResults(opts: MeaningResultsRenderOptions): string 
       ? '#' + rank + ' · ' + opts.year + ' · ' + genderText + ' · ' + occurrences.toLocaleString(opts.locale) + ' ' + m.count
       : m.offYear + ' · ' + genderText;
     const reason = opts.locale === 'zh' ? item.reasonZh : item.reasonEn;
-    const origin = originLabel(entry.origin, opts.locale);
+    const origin = (opts.locale === 'zh' ? '名字语源：' : 'Name origin: ') + originLabel(entry.origin, opts.locale);
     const slowLabel = opts.locale === 'zh' ? '慢速跟读' : 'Listen slowly';
     const slowBtnText = opts.locale === 'zh' ? '慢速' : 'Slow';
     const compareAction = isCompared
