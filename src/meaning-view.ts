@@ -24,7 +24,8 @@ export const meaningText = {
     loadError: '词源数据加载失败，请重试。',
     retry: '重试',
     invalid: '请输入中文名、寓意关键词或英文词（1–30 字）。',
-    noEvidence: '未在 Unicode Unihan 词典或寓意词表中找到可查证的含义，请换一个常见汉字或寓意词。',
+    noEvidence: '没有可靠寓意：这些字的 Unicode Unihan 释义不是可用来匹配的含义（例如只注明用于人名），因此不推荐英文名。',
+    noMeaning: '没有可靠寓意，未用来匹配：',
     noMatch: '当前词源库未收录与该字/词直接对应的英文名。为避免编造寓意，不强行推荐；可尝试常见寓意词（如光明、智慧、勇敢、优雅、和平）。',
     parsedChars: '汉字释义（Unihan）',
     parsedThemes: '命中寓意',
@@ -55,7 +56,8 @@ export const meaningText = {
     loadError: 'Could not load meaning data. Please retry.',
     retry: 'Retry',
     invalid: 'Enter a Chinese name, meaning keyword, or English word (1–30 characters).',
-    noEvidence: 'No verifiable meaning was found in Unicode Unihan or the theme table. Try a common character or meaning keyword.',
+    noEvidence: 'No reliable meaning: the Unicode Unihan definition of these characters is not a usable meaning (for example, it only says the character is used in names), so no English names are recommended.',
+    noMeaning: 'No reliable meaning, not used for matching: ',
     noMatch: 'No English names in the sourced etymology dataset directly match this query. To avoid inventing meanings, no forced results are shown; try themes like bright, wisdom, brave, grace, or peace.',
     parsedChars: 'Character definitions (Unihan)',
     parsedThemes: 'Matched themes',
@@ -123,19 +125,29 @@ export function renderMeaningResults(opts: MeaningResultsRenderOptions): string 
   if (opts.loading) return '<p class="status" role="status">' + m.loading + '</p>';
   if (opts.failed) return '<p class="status" role="alert">' + m.loadError + '</p><button type="button" id="meaning-retry">' + m.retry + '</button>';
   if (!opts.parsed) return '<p class="status" role="alert">' + m.invalid + '</p>';
-  if (!opts.parsed.hasEvidence) return '<p class="status" role="status">' + m.noEvidence + '</p>';
-
   const charPills = opts.parsed.chars
     .filter(c => c.definition)
     .map(c => '<span class="meaning-char-pill"><strong>' + esc(c.char) + '</strong> ' + esc(c.definition) + '</span>')
     .join('');
-  const themePills = opts.parsed.matchedThemes
+  const phraseThemes = opts.parsed.userPhrases.map(p => p.theme);
+  const themePills = phraseThemes
     .map(th => '<span class="meaning-theme-pill">' + esc(opts.locale === 'zh' ? th.labelZh : th.labelEn) + '</span>')
     .join('');
+  const noMeaningNote = opts.parsed.noMeaningChars.length
+    ? '<p class="phonetic-note">' + m.noMeaning + esc(opts.parsed.noMeaningChars.join('、')) + '</p>'
+    : '';
+
+  if (!opts.parsed.hasEvidence) {
+    const header = charPills
+      ? '<div class="meaning-parsed"><div class="meaning-parsed-row"><span class="meaning-parsed-label">' + m.parsedChars + '</span><div class="meaning-pill-list">' + charPills + '</div></div>' + noMeaningNote + '</div>'
+      : '';
+    return header + '<p class="status" role="status">' + m.noEvidence + '</p>';
+  }
 
   const parsedHeader = '<div class="meaning-parsed">'
     + (charPills ? '<div class="meaning-parsed-row"><span class="meaning-parsed-label">' + m.parsedChars + '</span><div class="meaning-pill-list">' + charPills + '</div></div>' : '')
     + (themePills ? '<div class="meaning-parsed-row"><span class="meaning-parsed-label">' + m.parsedThemes + '</span><div class="meaning-pill-list">' + themePills + '</div></div>' : '')
+    + noMeaningNote
     + (opts.parsed.unknownChars.length ? '<p class="phonetic-note">' + m.unknown + esc(opts.parsed.unknownChars.join('、')) + '</p>' : '')
     + '</div>';
 

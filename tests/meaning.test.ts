@@ -112,3 +112,52 @@ test('renderMeaningResults outputs attribution, compare action, and surname pair
   assert.ok(html.includes('data-add-compare='));
   assert.ok(html.includes('mock-pairing'));
 });
+
+test('鑫 has no reliable meaning and does not recommend Alexandria', () => {
+  const parsed = parseMeaningInput('鑫', unihanDataset.chars);
+  assert.ok(parsed);
+  assert.equal(parsed.hasEvidence, false);
+  assert.deepEqual(parsed.noMeaningChars, ['鑫']);
+  assert.ok(parsed.chars[0].definition.includes('used in names'));
+  const matches = recommendByMeaning(parsed, nameDataset.entries, { gender: 'all', yearRows: rows1995 });
+  assert.equal(matches.length, 0);
+  assert.ok(!matches.some(m => m.entry.name === 'Alexandria'));
+  const html = renderMeaningResults({
+    locale: 'zh', year: 1995, loading: false, failed: false, parsed, matches, visible: 12,
+    selectedNames: new Set(), compareNames: new Set(), hearItLabel: '听发音', listenLabel: '朗读',
+    pairingHtml: () => '', extrasHtml: () => '',
+  });
+  assert.ok(html.includes('没有可靠寓意'));
+  assert.ok(!html.includes('Alexandria'));
+});
+
+test('子涵 does not match Olivia through earthly branch', () => {
+  const parsed = parseMeaningInput('子涵', unihanDataset.chars)!;
+  assert.ok(parsed.chars.find(c => c.char === '子')!.tokens.includes('child'));
+  assert.ok(!parsed.chars.find(c => c.char === '子')!.tokens.includes('branch'));
+  const matches = recommendByMeaning(parsed, nameDataset.entries, { gender: 'all', yearRows: rows1995 });
+  assert.ok(!matches.some(m => m.entry.name === 'Olivia'), matches.map(m => m.entry.name).join(', '));
+  assert.ok(!matches.some(m => m.reasonZh.includes('olive branch')));
+});
+
+test('明轩 does not treat color light as brightness, but still matches Clara', () => {
+  const parsed = parseMeaningInput('明轩', unihanDataset.chars)!;
+  const matches = recommendByMeaning(parsed, nameDataset.entries, { gender: 'all', yearRows: rows1995 });
+  const names = matches.map(m => m.entry.name);
+  assert.ok(!names.includes('Adam'), names.join(', '));
+  assert.ok(names.includes('Clara'), names.join(', '));
+  const clara = matches.find(m => m.entry.name === 'Clara')!;
+  assert.ok(clara.reasonZh.includes('Unihan'));
+  assert.ok(clara.reasonZh.includes('bright'));
+  const xuan = matches.filter(m => m.matchedChars.includes('轩'));
+  for (const m of xuan) {
+    assert.ok(m.reasonZh.includes('Unihan 释义'), m.reasonZh);
+    assert.ok(!m.reasonZh.includes('寓意「宏大'), m.reasonZh);
+  }
+});
+
+test('智慧 still recommends Sophia', () => {
+  const parsed = parseMeaningInput('智慧', unihanDataset.chars)!;
+  const matches = recommendByMeaning(parsed, nameDataset.entries, { gender: 'all', yearRows: rows1995 });
+  assert.ok(matches.slice(0, 5).some(m => m.entry.name === 'Sophia'));
+});

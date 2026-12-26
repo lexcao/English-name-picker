@@ -132,17 +132,26 @@ const CJK_RE = /[\u4e00-\u9fff]/;
 const STOP_EN = new Set([
   'a', 'an', 'the', 'of', 'to', 'in', 'on', 'at', 'by', 'for', 'from', 'with', 'or', 'and',
   'as', 'be', 'is', 'are', 'was', 'were', 'one', 'two', 'three', 'very', 'more', 'most',
-  'also', 'used', 'surname', 'name', 'character', 'particle', 'final', 'modal', 'variant',
+  'also', 'used', 'surname', 'name', 'names', 'character', 'particle', 'final', 'modal', 'variant',
   'classifier', 'measure', 'word', 'same', 'like', 'kind', 'type', 'sort', 'place', 'state',
   'province', 'county', 'dynasty', 'ancient', 'chinese', 'radical', 'phonetic', 'see',
   'make', 'take', 'give', 'come', 'go', 'get', 'put', 'set', 'have', 'has', 'had', 'do',
+  'forming', 'agent', 'nouns', 'earthly', 'prefix', 'people', 'translit', 'transliteration',
 ]);
+
+const COLOR_WORDS = 'brown|blue|red|green|yellow|black|white|gray|grey|pink|purple|orange|blond|blonde|violet|golden';
 
 export interface CharMeaningInfo {
   char: string;
   definition: string;
   tokens: string[];
   themes: MeaningTheme[];
+  reliable: boolean;
+}
+
+export interface UserMeaningPhrase {
+  term: string;
+  theme: MeaningTheme;
 }
 
 export interface ParsedMeaningQuery {
@@ -150,43 +159,14 @@ export interface ParsedMeaningQuery {
   kind: 'chinese' | 'english' | 'mixed';
   chars: CharMeaningInfo[];
   unknownChars: string[];
+  noMeaningChars: string[];
   directTokens: string[];
+  userPhrases: UserMeaningPhrase[];
   matchedThemes: MeaningTheme[];
   hasEvidence: boolean;
 }
 
-export interface YearNameRow {
-  name: string;
-  gender: 'male' | 'female';
-  occurrences: number;
-  rank: number;
-}
-
-export interface MeaningMatch {
-  entry: NameMeaningEntry;
-  score: number;
-  inSelectedYear: boolean;
-  rank: number | null;
-  occurrences: number | null;
-  matchedGender: 'male' | 'female';
-  matchedTokens: string[];
-  matchedChars: string[];
-  matchedThemes: { id: string; labelZh: string; labelEn: string }[];
-  reasonZh: string;
-  reasonEn: string;
-}
-
-function tokenizeEnglish(text: string): string[] {
-  return [...new Set(
-    text
-      .toLowerCase()
-      .replace(/[^a-z\s-]/g, ' ')
-      .split(/[\s-]+/)
-      .filter(w => w.length >= 3 && !STOP_EN.has(w))
-  )];
-}
-
-const SUFFIXES = ['s', 'es', 'ed', 'er', 'est', 'ly', 'ful', 'ness', 'ous', 'al', 'ic', 'ity', 'y'];
+const SUFFIXES = ['s', 'es', 'ed', 'er', 'est', 'ful', 'ness', 'ous', 'al', 'ic', 'ity', 'y'];
 function stemMatch(a: string, b: string): boolean {
   if (a === b) return true;
   if (a.length < 4 || b.length < 4) return false;
@@ -202,14 +182,69 @@ function stemMatch(a: string, b: string): boolean {
   return false;
 }
 
+function isMetadataSense(sense: string): boolean {
+  const s = sense.toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!s) return true;
+  if (/\bearthly branch\b/.test(s)) return true;
+  if (/\bused in\b[\s\S]*\bnames\b/.test(s)) return true;
+  if (/\bpeople's names\b/.test(s)) return true;
+  if (/^(a |an )?surname\b/.test(s)) return true;
+  if (/\bphonetic\b/.test(s)) return true;
+  if (/\bkangxi radical\b/.test(s) || /^rad\.?\s*\d+/.test(s)) return true;
+  if (/\btranslit/.test(s)) return true;
+  return false;
+}
+
+function lightIsBrightness(sense: string): boolean {
+  const s = sense.toLowerCase();
+  if (!/\blight\b/.test(s)) return true;
+  if (new RegExp('\\blight\\s+(?:' + COLOR_WORDS + ')\\b').test(s)) return false;
+  if (/\blight\s+(rain|carriage|fire)\b/.test(s)) return false;
+  if (/\bsmall light\b/.test(s)) return false;
+  return true;
+}
+
+export function meaningTokens(text: string): string[] {
+  const senses = text.split(/[;；]/).map(s => s.trim()).filter(Boolean);
+  const tokens = new Set<string>();
+  for (const sense of senses) {
+    if (isMetadataSense(sense)) continue;
+    const senseForTokens = sense.replace(/\b(?:graced\s+)?with child\b/gi, ' ');
+    const keepLight = lightIsBrightness(sense);
+    const words = senseForTokens
+      .toLowerCase()
+      .replace(/[^a-z\s-]/g, ' ')
+      .split(/[\s-]+/)
+      .filter(w => w.length >= 3 && !STOP_EN.has(w));
+    for (const w of words) {
+      if (w === 'light' && !keepLight) continue;
+      if (w === 'branch' && /\bearthly branch\b/i.test(sense)) continue;
+      tokens.add(w);
+    }
+  }
+  return [...tokens];
+}
+
 function themesForTokens(tokens: string[]): MeaningTheme[] {
   const out: MeaningTheme[] = [];
   for (const theme of MEANING_THEMES) {
-    if (tokens.some(tk => theme.enTerms.some(et => stemMatch(tk, et)))) {
-      out.push(theme);
-    }
+    if (tokens.some(tk => theme.enTerms.some(et => stemMatch(tk, et)))) out.push(theme);
   }
   return out;
+}
+
+function entryMeaningTokens(entry: NameMeaningEntry): string[] {
+  const fromGlosses = entry.glosses.flatMap(g => meaningTokens(g));
+  return [...new Set(fromGlosses)];
+}
+
+function matchedGloss(entry: NameMeaningEntry, tokens: string[]): string {
+  const hits = entry.glosses.filter(g => {
+    const gt = meaningTokens(g);
+    return tokens.some(tk => gt.some(gTok => stemMatch(tk, gTok)));
+  });
+  if (hits.length) return hits.slice(0, 2).join('; ');
+  return entry.glosses.slice(0, 2).join('; ');
 }
 
 export function parseMeaningInput(
@@ -225,15 +260,18 @@ export function parseMeaningInput(
 
   const chars: CharMeaningInfo[] = [];
   const unknownChars: string[] = [];
+  const noMeaningChars: string[] = [];
   const directTokens = new Set<string>();
+  const userPhrases: UserMeaningPhrase[] = [];
   const themeMap = new Map<string, MeaningTheme>();
 
-  // 1. Match multi-character Chinese theme phrases first
   if (hasCjk) {
     for (const theme of MEANING_THEMES) {
-      if (theme.zhTerms.some(term => term.length >= 2 && trimmed.includes(term))) {
-        themeMap.set(theme.id, theme);
-        for (const et of theme.enTerms.slice(0, 6)) directTokens.add(et);
+      for (const term of theme.zhTerms) {
+        if (term.length >= 2 && trimmed.includes(term) && !userPhrases.some(p => p.term === term)) {
+          userPhrases.push({ term, theme });
+          themeMap.set(theme.id, theme);
+        }
       }
     }
 
@@ -242,42 +280,38 @@ export function parseMeaningInput(
     for (const ch of cjkChars) {
       if (seen.has(ch)) continue;
       seen.add(ch);
-      const def = unihanChars[ch];
-      const tokens = def ? tokenizeEnglish(def) : [];
-      const charThemes = new Map<string, MeaningTheme>();
-      for (const theme of MEANING_THEMES) {
-        if (theme.zhTerms.includes(ch)) charThemes.set(theme.id, theme);
-      }
-      for (const t of themesForTokens(tokens)) charThemes.set(t.id, t);
-
-      if (def) {
-        chars.push({ char: ch, definition: def, tokens, themes: [...charThemes.values()] });
-        for (const tk of tokens) directTokens.add(tk);
-      } else if (charThemes.size > 0) {
-        chars.push({ char: ch, definition: '', tokens: [], themes: [...charThemes.values()] });
-      } else {
+      const def = unihanChars[ch] ?? '';
+      const tokens = def ? meaningTokens(def) : [];
+      const charThemes = themesForTokens(tokens);
+      if (!def) {
         unknownChars.push(ch);
+        continue;
       }
-      for (const [id, th] of charThemes.entries()) themeMap.set(id, th);
+      const reliable = tokens.length > 0;
+      chars.push({ char: ch, definition: def, tokens, themes: charThemes, reliable });
+      if (!reliable) noMeaningChars.push(ch);
+      for (const tk of tokens) directTokens.add(tk);
+      for (const th of charThemes) themeMap.set(th.id, th);
     }
   }
 
-  // 2. Match English tokens directly
   if (hasLatin) {
-    const enTokens = tokenizeEnglish(trimmed);
+    const enTokens = meaningTokens(trimmed);
     for (const tk of enTokens) directTokens.add(tk);
     for (const th of themesForTokens(enTokens)) themeMap.set(th.id, th);
   }
 
   const matchedThemes = [...themeMap.values()];
-  const hasEvidence = directTokens.size > 0 || matchedThemes.length > 0;
+  const hasEvidence = [...directTokens].length > 0 || userPhrases.length > 0 || chars.some(c => c.reliable);
 
   return {
     raw: trimmed,
     kind: hasCjk && hasLatin ? 'mixed' : hasCjk ? 'chinese' : 'english',
     chars,
     unknownChars,
+    noMeaningChars,
     directTokens: [...directTokens],
+    userPhrases,
     matchedThemes,
     hasEvidence,
   };
@@ -317,6 +351,27 @@ export function originLabel(origin: string, locale: 'zh' | 'en'): string {
   return locale === 'zh' ? (ORIGIN_ZH[origin] ?? origin) : origin;
 }
 
+export interface YearNameRow {
+  name: string;
+  gender: 'male' | 'female';
+  occurrences: number;
+  rank: number;
+}
+
+export interface MeaningMatch {
+  entry: NameMeaningEntry;
+  score: number;
+  inSelectedYear: boolean;
+  rank: number | null;
+  occurrences: number | null;
+  matchedGender: 'male' | 'female';
+  matchedTokens: string[];
+  matchedChars: string[];
+  matchedThemes: { id: string; labelZh: string; labelEn: string }[];
+  reasonZh: string;
+  reasonEn: string;
+}
+
 export function recommendByMeaning(
   parsed: ParsedMeaningQuery,
   entries: NameMeaningEntry[],
@@ -335,7 +390,6 @@ export function recommendByMeaning(
     if (!prev || r.occurrences > prev.occurrences) rowMap.set(r.name, r);
   }
 
-  // If 3-4 CJK chars, give slightly higher weight to the last 2 characters (given name part)
   const givenCharSet = new Set(
     parsed.chars.length >= 3 ? parsed.chars.slice(-2).map(c => c.char) : parsed.chars.map(c => c.char)
   );
@@ -344,87 +398,110 @@ export function recommendByMeaning(
 
   for (const entry of entries) {
     if (options.gender !== 'all' && !entry.genders.includes(options.gender)) continue;
+    const entryTokens = entryMeaningTokens(entry);
+    if (!entryTokens.length) continue;
 
     let score = 0;
     const matchedTokens = new Set<string>();
     const matchedChars = new Set<string>();
     const matchedThemes = new Map<string, { id: string; labelZh: string; labelEn: string }>();
+    const charEvidence = new Map<string, { definition: string; via: string[]; extended: boolean }>();
+    const phraseHits: string[] = [];
+    let englishHit = false;
 
-    // 1. Direct character Unihan token match -> highest precision
     for (const ch of parsed.chars) {
+      if (!ch.reliable) continue;
       const weight = givenCharSet.has(ch.char) ? 1.25 : 0.85;
-      let charHit = false;
+      const via: string[] = [];
       for (const tk of ch.tokens) {
-        const hitKw = entry.keywords.find(kw => stemMatch(tk, kw));
+        const hitKw = entryTokens.find(kw => stemMatch(tk, kw));
         if (hitKw) {
           score += (tk === hitKw ? 14 : 9) * weight;
           matchedTokens.add(hitKw);
           matchedChars.add(ch.char);
-          charHit = true;
+          via.push(tk);
         }
       }
-      if (!charHit) {
-        for (const th of ch.themes) {
-          const hitKw = entry.keywords.find(kw => th.enTerms.some(et => stemMatch(et, kw)));
+      const extended = false;
+      if (via.length) {
+        charEvidence.set(ch.char, { definition: ch.definition, via: [...new Set(via)], extended });
+      }
+    }
+
+    for (const phrase of parsed.userPhrases) {
+      const phraseTokens = [...phrase.term].flatMap(ch => parsed.chars.find(c => c.char === ch)?.tokens ?? []);
+      if (!phraseTokens.length) continue;
+      const hitKw = entryTokens.find(kw => phraseTokens.some(tk => stemMatch(tk, kw)));
+      if (hitKw) {
+        score += 8;
+        matchedTokens.add(hitKw);
+        phraseHits.push(phrase.term);
+        matchedThemes.set(phrase.theme.id, { id: phrase.theme.id, labelZh: phrase.theme.labelZh, labelEn: phrase.theme.labelEn });
+      }
+    }
+
+    if (parsed.kind === 'english' || parsed.kind === 'mixed') {
+      for (const tk of parsed.directTokens) {
+        const hitKw = entryTokens.find(kw => stemMatch(tk, kw));
+        if (hitKw) {
+          score += tk === hitKw ? 8 : 5;
+          matchedTokens.add(hitKw);
+          englishHit = true;
+        }
+      }
+      if (!englishHit) {
+        for (const th of themesForTokens(parsed.directTokens)) {
+          const hitKw = entryTokens.find(kw => th.enTerms.some(et => stemMatch(et, kw)));
           if (hitKw) {
-            score += 7 * weight;
+            score += 5;
             matchedTokens.add(hitKw);
-            matchedChars.add(ch.char);
+            englishHit = true;
             matchedThemes.set(th.id, { id: th.id, labelZh: th.labelZh, labelEn: th.labelEn });
           }
         }
-      } else {
-        for (const th of ch.themes) {
-          if (entry.keywords.some(kw => th.enTerms.some(et => stemMatch(et, kw)))) {
-            matchedThemes.set(th.id, { id: th.id, labelZh: th.labelZh, labelEn: th.labelEn });
-          }
-        }
-      }
-    }
-
-    // 2. Direct English / phrase token match (for English inputs or Chinese theme phrases)
-    for (const tk of parsed.directTokens) {
-      const hitKw = entry.keywords.find(kw => stemMatch(tk, kw));
-      if (hitKw) {
-        score += tk === hitKw ? 8 : 5;
-        matchedTokens.add(hitKw);
-      }
-    }
-
-    // 3. Theme-level match
-    for (const th of parsed.matchedThemes) {
-      const hitKw = entry.keywords.find(kw => th.enTerms.some(et => stemMatch(et, kw)));
-      if (hitKw) {
-        score += 6;
-        matchedTokens.add(hitKw);
-        matchedThemes.set(th.id, { id: th.id, labelZh: th.labelZh, labelEn: th.labelEn });
       }
     }
 
     if (score <= 0 || matchedTokens.size === 0) continue;
+    if (!matchedChars.size && !phraseHits.length && !englishHit) continue;
 
     const yearRow = rowMap.get(entry.name);
     const inSelectedYear = Boolean(yearRow);
-    // Gentle boost for names actually ranked in the selected birth year
     const yearBoost = yearRow ? Math.max(2, 10 - Math.floor(yearRow.rank / 120)) : 0;
     const totalScore = Math.round((score + yearBoost) * 10) / 10;
 
     const matchedCharArr = [...matchedChars];
     const matchedThemeArr = [...matchedThemes.values()];
     const matchedTokenArr = [...matchedTokens].slice(0, 4);
-    const glossPreview = entry.glosses.slice(0, 2).join('; ');
+    const glossPreview = matchedGloss(entry, matchedTokenArr);
     const origZh = originLabel(entry.origin, 'zh');
     const origEn = originLabel(entry.origin, 'en');
 
-    const charPartZh = matchedCharArr.length ? `对应「${matchedCharArr.join('」「')}」` : '';
-    const themePartZh = matchedThemeArr.length ? `寓意「${matchedThemeArr.map(t => t.labelZh).slice(0, 2).join(' / ')}」` : '';
-    const prefixZh = [charPartZh, themePartZh].filter(Boolean).join(' · ') || `匹配关键词「${matchedTokenArr.join(', ')}」`;
-    const reasonZh = `${prefixZh}，词源义为 “${glossPreview}”（${origZh}）。`;
+    const charBitsZh = matchedCharArr.map(ch => {
+      const ev = charEvidence.get(ch);
+      const def = ev?.definition ? 'Unihan 释义 “' + ev.definition + '”' : '';
+      const ext = ev?.extended ? '，相关扩展' : '';
+      return '对应「' + ch + '」' + (def ? '，' + def : '') + ext;
+    });
+    const phraseBitsZh = [...new Set(phraseHits)].map(term => '输入寓意「' + term + '」');
+    const englishBitsZh = englishHit && !matchedCharArr.length && !phraseHits.length
+      ? ['匹配输入词「' + parsed.raw + '」']
+      : [];
+    const prefixZh = [...charBitsZh, ...phraseBitsZh, ...englishBitsZh].join('；') || ('匹配关键词「' + matchedTokenArr.join(', ') + '」');
+    const reasonZh = prefixZh + '，词源义为 “' + glossPreview + '”（' + origZh + '）。';
 
-    const charPartEn = matchedCharArr.length ? `Matches 「${matchedCharArr.join('」「')}」` : '';
-    const themePartEn = matchedThemeArr.length ? `theme “${matchedThemeArr.map(t => t.labelEn).slice(0, 2).join(' / ')}”` : '';
-    const prefixEn = [charPartEn, themePartEn].filter(Boolean).join(' · ') || `Matches “${matchedTokenArr.join(', ')}”`;
-    const reasonEn = `${prefixEn}; etymology gloss: “${glossPreview}” (${origEn}).`;
+    const charBitsEn = matchedCharArr.map(ch => {
+      const ev = charEvidence.get(ch);
+      const def = ev?.definition ? 'Unihan “' + ev.definition + '”' : '';
+      const ext = ev?.extended ? ', related extension' : '';
+      return 'Matches 「' + ch + '」' + (def ? ', ' + def : '') + ext;
+    });
+    const phraseBitsEn = [...new Set(phraseHits)].map(term => 'entered meaning “' + term + '”');
+    const englishBitsEn = englishHit && !matchedCharArr.length && !phraseHits.length
+      ? ['matches “' + parsed.raw + '”']
+      : [];
+    const prefixEn = [...charBitsEn, ...phraseBitsEn, ...englishBitsEn].join('; ') || ('Matches “' + matchedTokenArr.join(', ') + '”');
+    const reasonEn = prefixEn + '; etymology gloss: “' + glossPreview + '” (' + origEn + ').';
 
     const matchedGender: 'male' | 'female' = yearRow
       ? yearRow.gender
