@@ -233,18 +233,36 @@ function themesForTokens(tokens: string[]): MeaningTheme[] {
   return out;
 }
 
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function appearsInDisplayedEtymology(etymology: string, phrase: string): boolean {
+  const needle = phrase.trim().toLowerCase();
+  if (!needle) return false;
+  const hay = etymology.toLowerCase();
+  if (hay.includes(needle)) return true;
+  const words = needle.match(/[a-z]{3,}/g) ?? [];
+  if (!words.length) return false;
+  return words.every(w => new RegExp('(^|[^a-z])' + escapeRegExp(w) + '([^a-z]|$)').test(hay));
+}
+
+function displayedGlosses(entry: NameMeaningEntry): string[] {
+  return entry.glosses.filter(g => appearsInDisplayedEtymology(entry.etymology, g));
+}
+
 function entryMeaningTokens(entry: NameMeaningEntry): string[] {
-  const fromGlosses = entry.glosses.flatMap(g => meaningTokens(g));
-  return [...new Set(fromGlosses)];
+  const fromGlosses = displayedGlosses(entry).flatMap(g => meaningTokens(g));
+  return [...new Set(fromGlosses)].filter(tk => appearsInDisplayedEtymology(entry.etymology, tk));
 }
 
 function matchedGloss(entry: NameMeaningEntry, tokens: string[]): string {
-  const hits = entry.glosses.filter(g => {
+  const hits = displayedGlosses(entry).filter(g => {
     const gt = meaningTokens(g);
     return tokens.some(tk => gt.some(gTok => stemMatch(tk, gTok)));
   });
   if (hits.length) return hits.slice(0, 2).join('; ');
-  return entry.glosses.slice(0, 2).join('; ');
+  return displayedGlosses(entry).slice(0, 2).join('; ');
 }
 
 export function parseMeaningInput(
@@ -297,8 +315,11 @@ export function parseMeaningInput(
 
   if (hasLatin) {
     const enTokens = meaningTokens(trimmed);
-    for (const tk of enTokens) directTokens.add(tk);
-    for (const th of themesForTokens(enTokens)) themeMap.set(th.id, th);
+    const known = enTokens.filter(tk =>
+      MEANING_THEMES.some(theme => theme.enTerms.some(et => stemMatch(tk, et)))
+    );
+    for (const tk of known) directTokens.add(tk);
+    for (const th of themesForTokens(known)) themeMap.set(th.id, th);
   }
 
   const matchedThemes = [...themeMap.values()];
@@ -488,7 +509,7 @@ export function recommendByMeaning(
       ? ['匹配输入词「' + parsed.raw + '」']
       : [];
     const prefixZh = [...charBitsZh, ...phraseBitsZh, ...englishBitsZh].join('；') || ('匹配关键词「' + matchedTokenArr.join(', ') + '」');
-    const reasonZh = prefixZh + '，词源义为 “' + glossPreview + '”（' + origZh + '）。';
+    const reasonZh = prefixZh + '，词源义为 “' + glossPreview + '”。';
 
     const charBitsEn = matchedCharArr.map(ch => {
       const ev = charEvidence.get(ch);
@@ -501,7 +522,7 @@ export function recommendByMeaning(
       ? ['matches “' + parsed.raw + '”']
       : [];
     const prefixEn = [...charBitsEn, ...phraseBitsEn, ...englishBitsEn].join('; ') || ('Matches “' + matchedTokenArr.join(', ') + '”');
-    const reasonEn = prefixEn + '; etymology gloss: “' + glossPreview + '” (' + origEn + ').';
+    const reasonEn = prefixEn + '; etymology gloss: “' + glossPreview + '”.';
 
     const matchedGender: 'male' | 'female' = yearRow
       ? yearRow.gender

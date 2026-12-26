@@ -69,7 +69,11 @@ test('Meaning keywords 智慧 / 勇敢 / 优雅 / 和平 match accurate etymolog
   assert.ok(grace.slice(0, 5).some(m => m.entry.name === 'Grace' || m.entry.name === 'Hannah'));
 
   const peace = recommendByMeaning(parseMeaningInput('和平', unihanDataset.chars)!, nameDataset.entries, { gender: 'all', yearRows: rows1995 });
-  assert.ok(peace.slice(0, 5).some(m => m.entry.name === 'Olivia' || m.entry.name === 'Fernando'));
+  assert.ok(!peace.some(m => m.entry.name === 'Fernando'), 'Fernando displayed etymology does not contain peace/daring');
+  for (const m of peace) {
+    const gloss = (m.reasonZh.match(/词源义为 “([^”]+)”/) || [])[1] || '';
+    assert.ok(gloss && m.entry.etymology.toLowerCase().includes(gloss.toLowerCase().split(';')[0].trim()), m.entry.name + ' ' + gloss);
+  }
 });
 
 test('English keyword wisdom matches Sophia and Sofia', () => {
@@ -160,4 +164,45 @@ test('智慧 still recommends Sophia', () => {
   const parsed = parseMeaningInput('智慧', unihanDataset.chars)!;
   const matches = recommendByMeaning(parsed, nameDataset.entries, { gender: 'all', yearRows: rows1995 });
   assert.ok(matches.slice(0, 5).some(m => m.entry.name === 'Sophia'));
+});
+
+function glossShownInEtymology(reason: string, etymology: string): boolean {
+  const gloss = (reason.match(/词源义为 “([^”]+)”/) || [])[1] || '';
+  if (!gloss) return false;
+  const hay = etymology.toLowerCase();
+  return gloss.split(';').map(s => s.trim().toLowerCase()).filter(Boolean).every(part => {
+    if (hay.includes(part)) return true;
+    const words = part.match(/[a-z]{3,}/g) || [];
+    return words.length > 0 && words.every(w => new RegExp('(^|[^a-z])' + w + '([^a-z]|$)').test(hay));
+  });
+}
+
+test('glosses absent from the displayed etymology are not used: Eleanor, Keith, Fernando', () => {
+  const ming = recommendByMeaning(parseMeaningInput('明轩', unihanDataset.chars)!, nameDataset.entries, { gender: 'all', yearRows: rows1995 });
+  assert.ok(!ming.some(m => m.entry.name === 'Eleanor'), ming.map(m => m.entry.name).join(', '));
+  assert.ok(ming.some(m => m.entry.name === 'Clara'));
+
+  const zi = recommendByMeaning(parseMeaningInput('子涵', unihanDataset.chars)!, nameDataset.entries, { gender: 'all', yearRows: rows1995 });
+  assert.ok(!zi.some(m => m.entry.name === 'Keith'), zi.map(m => m.entry.name).join(', '));
+  assert.ok(!zi.some(m => m.entry.name === 'Olivia'));
+
+  const brave = recommendByMeaning(parseMeaningInput('勇敢', unihanDataset.chars)!, nameDataset.entries, { gender: 'all', yearRows: rows1995 });
+  assert.ok(!brave.some(m => m.entry.name === 'Fernando'), brave.map(m => m.entry.name).join(', '));
+
+  for (const q of ['明轩', '子涵', '勇敢', '智慧', '优雅', '浩然']) {
+    const matches = recommendByMeaning(parseMeaningInput(q, unihanDataset.chars)!, nameDataset.entries, { gender: 'all', yearRows: rows1995 });
+    for (const m of matches) {
+      assert.ok(glossShownInEtymology(m.reasonZh, m.entry.etymology), q + ' ' + m.entry.name + ' ' + m.reasonZh);
+    }
+  }
+});
+
+test('xyzzy is not treated as meaning evidence', () => {
+  const parsed = parseMeaningInput('xyzzy', unihanDataset.chars);
+  assert.ok(parsed);
+  assert.equal(parsed.hasEvidence, false);
+  const matches = recommendByMeaning(parsed, nameDataset.entries, { gender: 'all', yearRows: rows1995 });
+  assert.equal(matches.length, 0);
+  const wisdom = parseMeaningInput('wisdom', unihanDataset.chars);
+  assert.ok(wisdom?.hasEvidence);
 });
