@@ -29,7 +29,7 @@ test('gender landing pages render the expected metadata from real SSA data', () 
   const all = pages(realLoad, realMeta);
   for (const expected of [
     { path: 'names/boys/', title: '美国男性名字大全：2025 年最常见的 200 个男生英文名 | 同年名', description: '2025 年美国男婴最常见的 200 个英文名，Liam、Noah、Oliver 居前。按 SSA 出生人数排名，附 2005 年排名对比，挑名字先看真实使用频率。' },
-    { path: 'names/girls/', title: '美国女生英文名大全：2025 年最常见的 200 个名字 | 同年名', description: '2025 年美国女婴最常见的 200 个英文名，Olivia、Charlotte、Emma 居前。按 SSA 出生人数排名，附 2005 年排名对比。' },
+    { path: 'names/girls/', title: '女生英文名大全：最新 SSA 排名前 200 个女孩英文名 | 同年名', description: '最新 SSA 排名（2025 年数据）前 200 个女生英文名，Olivia、Charlotte、Emma 居前。附出生人数和 2005 年排名对比，挑女生英文名时先看哪些名字更流行、更好记。' },
   ]) {
     const page = all.find((p: any) => p.path === expected.path);
     assert.ok(page);
