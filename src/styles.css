@@ -1895,3 +1895,67 @@ body.overview-flying .choose-page { overflow:visible }
 .meaning-compare-link { display:inline-flex; align-items:center; padding:6px 10px; border-radius:8px; border:1px solid var(--accent); color:var(--accent); font-size:.78rem; font-weight:650; text-decoration:none }
 .meaning-compare-link:hover { background:var(--soft) }
 .meaning-attribution { margin:18px 0 0; padding-top:12px; border-top:1px solid var(--line); font-size:.74rem; line-height:1.6; color:var(--muted) }
+
+/* 寓意推荐：先浏览名字与寓意，需要时再展开依据 */
+.meaning-form { max-width:none; margin-top:18px }
+.meaning-form > label { font-family:var(--font-display); font-size:1.35rem; font-weight:600; display:block; margin-bottom:10px }
+.meaning-form .phonetic-examples { gap:4px 12px }
+.meaning-form .phonetic-examples button { padding:5px 0; border:0; background:transparent; color:var(--accent); font-size:.8rem; cursor:pointer }
+.meaning-form .phonetic-examples button:hover { text-decoration:underline; text-underline-offset:3px }
+.meaning-surname { margin-top:16px; max-width:720px }
+.meaning-surname .surname-form { border-top:0; margin-top:8px; padding-top:0 }
+.meaning-speech { margin:0 0 12px }
+.meaning-speech .speech-panel { margin:10px 0 0; border:0; padding:0 }
+.meaning-input-details { margin-top:20px }
+.meaning-surname > summary, .meaning-speech > summary, .meaning-input-details > summary, .meaning-details > summary {
+ cursor:pointer; color:var(--accent); font-size:.8rem; line-height:1.4; padding:10px 0; width:fit-content; max-width:100%; overflow-wrap:anywhere;
+}
+.meaning-surname > summary:focus-visible, .meaning-speech > summary:focus-visible, .meaning-input-details > summary:focus-visible, .meaning-details > summary:focus-visible, .meaning-card button:focus-visible, .meaning-form button:focus-visible {
+ outline:2px solid var(--accent); outline-offset:3px; border-radius:2px;
+}
+.meaning-parsed { margin:4px 0 8px; padding:0; border:0; display:grid; gap:6px; min-width:0 }
+.meaning-char-pill, .meaning-theme-pill { padding:0; border:0; background:transparent; border-radius:0; font-size:.8rem }
+.meaning-pill-list { gap:4px 16px }
+.meaning-theme-pill { font-weight:400 }
+.meaning-list { display:block; border-top:1px solid var(--line); min-width:0; container-type:inline-size }
+.meaning-card { display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"name actions" "reason reason" "details details"; align-items:start; gap:2px 12px; min-width:0; padding:16px 0 6px; border-bottom:1px solid var(--line) }
+.meaning-card-name { grid-area:name; min-width:0 }
+.meaning-card h3 { font:italic 600 1.7rem/1.15 var(--font-name); overflow-wrap:anywhere; margin:0; letter-spacing:-.015em }
+.meaning-card-name .phonetic-meta { margin:3px 0 0; font-size:.73rem }
+.meaning-card .meaning-reason { grid-area:reason; margin:6px 0 0; font-size:.9rem; line-height:1.55 }
+.meaning-match { color:var(--accent); font-weight:600; margin-right:.55em }
+.meaning-primary-actions.phonetic-actions { grid-area:actions; margin:0; gap:2px; flex-wrap:nowrap }
+.meaning-card .phonetic-actions button {
+ border:0; background:transparent; box-shadow:none; color:var(--accent); font-size:.8rem; min-height:38px; padding:6px 8px; border-radius:4px; cursor:pointer; white-space:nowrap;
+}
+.meaning-card .phonetic-actions button:hover, .meaning-card .phonetic-actions button[aria-pressed=true] { background:var(--soft); color:var(--accent) }
+.meaning-details { grid-area:details; min-width:0 }
+.meaning-detail-body { padding:6px 0 14px; min-width:0; overflow-wrap:anywhere }
+.meaning-card .meaning-origin { display:block; padding:0; background:none; color:var(--muted); border-radius:0; margin:0; font-size:.76rem }
+.meaning-card .meaning-full-reason { margin:4px 0 8px; font-size:.8rem }
+.meaning-detail-body .phonetic-actions { margin:4px 0 0 -8px; gap:2px 6px; flex-wrap:wrap }
+.meaning-card .meaning-compare-link { border:0; border-radius:4px; min-height:38px; padding:6px 8px }
+.meaning-etymology a { white-space:normal; overflow-wrap:anywhere }
+.meaning-detail-body .name-extras, .meaning-detail-body .surname-pairing { border-top:0; margin-top:8px; padding-top:4px }
+@container(min-width:620px) {
+ .meaning-card { grid-template-columns:minmax(150px,.8fr) minmax(0,1.4fr) auto; grid-template-areas:"name reason actions" "details details details"; align-items:center; gap:0 20px; padding:16px 0 8px }
+ .meaning-card .meaning-reason { margin:0 }
+ .meaning-detail-body { padding-top:10px }
+}
+@media(max-width:380px) {
+ .meaning-card { grid-template-areas:"name name" "reason reason" "actions actions" "details details"; grid-template-columns:1fr; }
+ .meaning-primary-actions.phonetic-actions { margin:4px 0 0 -8px }
+}
+@media(prefers-reduced-motion:no-preference) {
+ .meaning-details[open] > .meaning-detail-body { animation:meaning-reveal 160ms ease-out both }
+ @keyframes meaning-reveal { from { opacity:0; transform:translateY(-3px) } to { opacity:1; transform:none } }
+}
+@container(min-width:620px) {
+ .meaning-card { row-gap:0; }
+ .meaning-card:not(:has(> .meaning-details[open])) {
+   grid-template-areas:"name reason actions" "details reason actions";
+   row-gap:0;
+ }
+ .meaning-card:not(:has(> .meaning-details[open])) .meaning-details > summary { padding-bottom:0; padding-top:2px }
+ .meaning-card > .meaning-details[open] > summary { padding-bottom:0 }
+}

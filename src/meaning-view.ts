@@ -94,12 +94,11 @@ export function meaningForm(input: string, locale: 'zh' | 'en'): string {
   const exampleBtns = examples.map(x => '<button type="button" data-meaning-example="' + esc(x) + '">' + esc(x) + '</button>').join('');
   return '<div class="phonetic-form meaning-form">'
     + '<label for="meaning-input">' + m.title + '</label>'
-    + '<p>' + m.help + '</p>'
     + '<div class="phonetic-input-row">'
     + '<input id="meaning-input" value="' + esc(input) + '" placeholder="' + m.placeholder + '" autocomplete="off">'
     + '<button type="button" id="meaning-clear">' + m.clear + '</button>'
     + '</div>'
-    + '<div class="phonetic-examples"><span>' + m.examples + '</span>' + exampleBtns + '</div>'
+    + (input.trim() ? '' : '<div class="phonetic-examples"><span>' + m.examples + '</span>' + exampleBtns + '</div>')
     + '</div>';
 }
 
@@ -118,6 +117,7 @@ export interface MeaningResultsRenderOptions {
   pairingHtml: (name: string) => string;
   extrasHtml: (name: string) => string;
   sources?: { wiktionary?: MeaningSourceInfo; unihan?: MeaningSourceInfo };
+  openDetails?: Set<string>;
 }
 
 export function renderMeaningResults(opts: MeaningResultsRenderOptions): string {
@@ -144,15 +144,18 @@ export function renderMeaningResults(opts: MeaningResultsRenderOptions): string 
     return header + '<p class="status" role="status">' + m.noEvidence + '</p>';
   }
 
-  const parsedHeader = '<div class="meaning-parsed">'
+  const infoContent = '<div class="meaning-parsed">'
     + (charPills ? '<div class="meaning-parsed-row"><span class="meaning-parsed-label">' + m.parsedChars + '</span><div class="meaning-pill-list">' + charPills + '</div></div>' : '')
     + (themePills ? '<div class="meaning-parsed-row"><span class="meaning-parsed-label">' + m.parsedThemes + '</span><div class="meaning-pill-list">' + themePills + '</div></div>' : '')
-    + noMeaningNote
-    + (opts.parsed.unknownChars.length ? '<p class="phonetic-note">' + m.unknown + esc(opts.parsed.unknownChars.join('、')) + '</p>' : '')
     + '</div>';
+  const warnings = noMeaningNote + (opts.parsed.unknownChars.length ? '<p class="phonetic-note">' + m.unknown + esc(opts.parsed.unknownChars.join(opts.locale === 'zh' ? '、' : ', ')) + '</p>' : '');
+  const parsedHeader = ((charPills || themePills)
+    ? '<details class="meaning-input-details" data-meaning-disclosure="input"' + (opts.openDetails?.has('input') ? ' open' : '') + '><summary>'
+      + (opts.locale === 'zh' ? '输入词的释义' : 'Meaning of your input') + '</summary>' + infoContent + '</details>'
+    : '');
 
   if (!opts.matches.length) {
-    return parsedHeader + '<p class="status" role="status">' + m.noMatch + '</p><p class="meaning-attribution">' + m.attribution + '</p>';
+    return warnings + parsedHeader + '<p class="status" role="status">' + m.noMatch + '</p><p class="meaning-attribution">' + m.attribution + '</p>';
   }
 
   const cards = opts.matches.slice(0, opts.visible).map(item => {
@@ -166,25 +169,43 @@ export function renderMeaningResults(opts: MeaningResultsRenderOptions): string 
     const reason = opts.locale === 'zh' ? item.reasonZh : item.reasonEn;
     const origin = (opts.locale === 'zh' ? '名字语源：' : 'Name origin: ') + originLabel(entry.origin, opts.locale);
     const slowLabel = opts.locale === 'zh' ? '慢速跟读' : 'Listen slowly';
-    const slowBtnText = opts.locale === 'zh' ? '慢速' : 'Slow';
     const compareAction = isCompared
       ? '<a class="meaning-compare-link" href="#/compare">' + m.inCompare + '</a>'
       : '<button type="button" data-add-compare="' + esc(entry.name) + '" data-gender="' + matchedGender + '">' + m.addCompare + '</button>';
 
-    return '<article class="phonetic-card meaning-card">'
-      + '<div class="phonetic-card-top"><h3>' + esc(entry.name) + '</h3><span class="phonetic-score">' + esc(origin) + '</span></div>'
-      + '<p class="phonetic-meta">' + esc(metaLine) + '</p>'
-      + '<p class="meaning-reason">' + esc(reason) + '</p>'
+    const zh = opts.locale === 'zh';
+    const key = 'name:' + entry.name;
+    const matched = item.matchedChars.length
+      ? item.matchedChars.map(ch => '「' + ch + '」').join('')
+      : '';
+    const matchLabel = matched
+      ? (zh ? '对应' + matched : 'Matches ' + matched)
+      : '';
+    const shortReason = (matchLabel ? '<span class="meaning-match">' + esc(matchLabel) + '</span>' : '')
+      + '<span>' + esc(item.gloss || item.matchedTokens.join(', ')) + '</span>';
+    const pairing = opts.pairingHtml(entry.name);
+    return '<article class="meaning-card">'
+      + '<div class="meaning-card-name"><h3>' + esc(entry.name) + '</h3>'
+      + '<p class="phonetic-meta">' + esc(metaLine) + '</p></div>'
+      + '<p class="meaning-reason">' + shortReason + '</p>'
+      + '<div class="phonetic-actions meaning-primary-actions">'
+      + '<button type="button" data-speak="' + esc(entry.name) + '" data-speak-surname aria-label="' + esc(opts.listenLabel) + ' ' + esc(entry.name) + '">' + esc(opts.hearItLabel) + '</button>'
+      + '<button type="button" data-select="' + esc(entry.name) + '" data-gender="' + matchedGender + '" aria-pressed="' + String(isSaved) + '" aria-label="' + esc((isSaved ? m.saved : m.save) + ' ' + entry.name) + '">' + (isSaved ? '✓ ' + m.saved : m.save) + '</button>'
+      + '</div>'
+      + '<details class="meaning-details" data-meaning-disclosure="' + esc(key) + '"' + (opts.openDetails?.has(key) ? ' open' : '') + '>'
+      + '<summary aria-label="' + esc(entry.name + (zh ? ' 的词源与用法' : ': etymology and usage')) + '">' + (zh ? '词源与用法' : 'Etymology and usage') + '</summary>'
+      + '<div class="meaning-detail-body">'
+      + '<p class="phonetic-meta meaning-origin phonetic-score">' + esc(origin) + '</p>'
+      + '<p class="meaning-reason meaning-full-reason">' + esc(reason) + '</p>'
       + '<p class="meaning-etymology"><span>' + m.etymologyLabel + ':</span> ' + esc(entry.etymology)
       + ' <a href="' + esc(entry.sourceUrl) + '" target="_blank" rel="noopener noreferrer">' + m.sourceLink + ' ↗</a></p>'
       + '<div class="phonetic-actions">'
-      + '<button data-speak="' + esc(entry.name) + '" data-speak-surname aria-label="' + esc(opts.listenLabel) + ' ' + esc(entry.name) + '">♪ ' + esc(opts.hearItLabel) + '</button>'
-      + '<button type="button" class="speak-slow" data-speak="' + esc(entry.name) + '" data-speak-surname data-speak-slow aria-label="' + slowLabel + ' ' + esc(entry.name) + '">' + slowBtnText + '</button>'
-      + '<button data-select="' + esc(entry.name) + '" data-gender="' + matchedGender + '" aria-pressed="' + String(isSaved) + '">' + (isSaved ? '✓ ' + m.saved : '+ ' + m.save) + '</button>'
+      + '<button type="button" class="speak-slow" data-speak="' + esc(entry.name) + '" data-speak-surname data-speak-slow aria-label="' + slowLabel + ' ' + esc(entry.name) + '">' + slowLabel + '</button>'
       + compareAction
       + '</div>'
-      + opts.pairingHtml(entry.name)
+      + pairing
       + opts.extrasHtml(entry.name)
+      + '</div></details>'
       + '</article>';
   }).join('');
 
@@ -192,5 +213,5 @@ export function renderMeaningResults(opts: MeaningResultsRenderOptions): string 
     ? '<button type="button" id="meaning-more" class="load-more">' + m.more + '</button>'
     : '';
 
-  return parsedHeader + '<div class="phonetic-grid">' + cards + '</div>' + moreBtn + '<p class="meaning-attribution">' + m.attribution + '</p>';
+  return warnings + '<div class="meaning-list">' + cards + '</div>' + moreBtn + parsedHeader + '<p class="meaning-attribution">' + m.attribution + '</p>';
 }
