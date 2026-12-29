@@ -7,6 +7,8 @@ import { parseInput, recommend, setDictionary, readableSound } from './phonetic'
 import { startOverviewCanvas } from './overview-canvas';
 import { MAX_COMPARE, analyzeNameTrend, buildShareUrl, normalizeCompareNames, normalizeName, parseShareParams, resolveNameGender, type CompareGender, type TrendDataset, type YearBirthInfo } from './compare';
 import { compareMessages, renderComparePage } from './compare-view';
+import { parseMeaningInput, recommendByMeaning, type NameMeaningDataset, type UnihanDataset } from './meaning';
+import { browseModeSwitcher, meaningForm, meaningText, renderMeaningResults, type BrowseRecommendMode } from './meaning-view';
 type Person = {
     name: string;
     gender: 'male' | 'female';
@@ -64,6 +66,25 @@ let phoneticReady = false;
 let phoneticLoading = false;
 let composing = false;
 let phoneticVisible = 12;
+let browseMode: BrowseRecommendMode = 'phonetic';
+let meaningInput = '';
+let meaningComposing = false;
+let meaningVisible = 12;
+let meaningData: NameMeaningDataset | null = null;
+let unihanData: UnihanDataset | null = null;
+let meaningLoading = false;
+let meaningFailed = false;
+async function ensureMeaningData() {
+    if ((meaningData && unihanData) || meaningLoading) return;
+    meaningLoading = true; meaningFailed = false;
+    try {
+        const [nmRes, uhRes] = await Promise.all([fetch('./data/name-meanings.json'), fetch('./data/unihan-meanings.json')]);
+        if (!nmRes.ok || !uhRes.ok) throw new Error('meaning data failed');
+        const [nm, uh] = await Promise.all([nmRes.json(), uhRes.json()]);
+        meaningData = nm; unihanData = uh;
+    } catch { meaningFailed = true; }
+    finally { meaningLoading = false; if (route() === 'browser' && !meaningComposing && !surnameComposing) renderPreservingInput(); }
+}
 async function ensureDictionary() {
     if (phoneticReady || phoneticLoading) return;
     phoneticLoading = true;
@@ -72,7 +93,7 @@ async function ensureDictionary() {
 }
 function renderPreservingInput() {
     const active = document.activeElement;
-    const input = active instanceof HTMLInputElement && ['phonetic-input', 'surname-input'].includes(active.id) ? active : null;
+    const input = active instanceof HTMLInputElement && ['phonetic-input', 'meaning-input', 'surname-input'].includes(active.id) ? active : null;
     const focused = !!input;
     const start = input?.selectionStart, end = input?.selectionEnd;
     render();
@@ -328,6 +349,30 @@ function phoneticResults() {
     const matches=recommend(parsed,rows);
     return `<p class="phonetic-parsed">${esc(phoneticInput.trim())} → ${esc(parsed.pinyin)} · ${parsed.given ? p.given : p.whole}</p>${parsed.fallback ? `<p class="phonetic-note">${p.fallback}</p>` : ''}${parsed.unknown ? `<p class="phonetic-note">${p.unknown}${esc(parsed.unknown)}</p>` : ''}<div class="phonetic-grid">${matches.slice(0,phoneticVisible).map(({person, sounds, score, onset, vowel, rhythm}) => `<article class="phonetic-card"><div class="phonetic-card-top"><h3>${esc(person.name)}</h3><span class="phonetic-score">${score} · ${score >= 75 ? p.high : p.medium}</span></div><p class="phonetic-meta">#${person.rank} · ${t[person.gender]} · ${person.occurrences.toLocaleString(locale)} ${t.count}</p><p class="phonetic-sound">${p.approximate}: ${esc(sounds.map(s => readableSound(s.onset + s.vowel + s.coda)).join(' · '))}</p><p class="phonetic-reason">${[onset >= .65 ? (locale === 'zh' ? `起始音 ${esc(readableSound(parsed.syllables[0].onset) || '元音')} ${onset === 1 ? '相同' : '相近'}` : p.onset) : '', vowel >= .6 ? (locale === 'zh' ? `元音 ${esc(readableSound(parsed.syllables[0].vowel))} 接近` : p.vowel) : '', rhythm ? (locale === 'zh' ? `同为 ${sounds.length} 音节` : p.rhythm) : ''].filter(Boolean).join(' · ') || (locale === 'zh' ? '整体读音近似' : 'Similar overall sound')}</p><div class="phonetic-actions"><button data-speak="${esc(person.name)}" data-speak-surname aria-label="${t.listen} ${esc(person.name)}">♪ ${t.hearIt}</button><button type="button" class="speak-slow" data-speak="${esc(person.name)}" data-speak-surname data-speak-slow aria-label="${locale === 'zh' ? '慢速跟读' : 'Listen slowly'} ${esc(person.name)}">${locale === 'zh' ? '慢速' : 'Slow'}</button><button data-select="${esc(person.name)}" data-gender="${person.gender}" aria-pressed="${selected.has(person.name)}">${selected.has(person.name) ? '✓ '+p.saved : '+ '+p.save}</button></div>${pairingHtml(person.name, surnameInput, phoneticReady, locale)}${nicknameWorkplaceHtml(person.name, surnameInput, phoneticReady, locale)}</article>`).join('')}</div>${phoneticVisible < matches.length ? `<button id="phonetic-more" class="load-more">${t.more}</button>` : ''}`;
 }
+function meaningResults() {
+    const t = messages[locale];
+    const parsed = unihanData ? parseMeaningInput(meaningInput, unihanData.chars) : null;
+    const matches = parsed && meaningData
+        ? recommendByMeaning(parsed, meaningData.entries, { gender, yearRows: rows })
+        : [];
+    const compareSet = new Set(activeCompareNames().map(n => n.toLowerCase()));
+    return renderMeaningResults({
+        locale,
+        year,
+        loading: meaningLoading || (!meaningData && !meaningFailed),
+        failed: meaningFailed,
+        parsed,
+        matches,
+        visible: meaningVisible,
+        selectedNames: new Set(selected.keys()),
+        compareNames: compareSet,
+        hearItLabel: t.hearIt,
+        listenLabel: t.listen,
+        pairingHtml: (name: string) => pairingHtml(name, surnameInput, phoneticReady, locale),
+        extrasHtml: (name: string) => nicknameWorkplaceHtml(name, surnameInput, phoneticReady, locale),
+        sources: { wiktionary: meaningData?.source, unihan: unihanData?.source },
+    });
+}
 function shortlist() {
     const t = messages[locale], c = compareMessages[locale];
     const compareAction = selected.size >= 2
@@ -343,7 +388,8 @@ function results(browse: boolean) {
         return `<p role="status" class="status">${t.loading}</p>`;
     if (failed)
         return `<p role="alert">${t.error}</p><button id="retry">${t.retry}</button>`;
-    if (browse && phoneticInput.trim()) return phoneticResults();
+    if (browse && browseMode === 'meaning' && meaningInput.trim()) return meaningResults();
+    if (browse && browseMode === 'phonetic' && phoneticInput.trim()) return phoneticResults();
     const filtered = rows.filter(p => p.name.startsWith(initial));
     if (!filtered.length)
         return `<p class="status">${t.none}</p>`;
@@ -797,7 +843,7 @@ function render() {
     const t = messages[locale], current = route();
     document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
     document.title = current === '' ? `${t.brand} · ${t.title.replace(/[。.]$/, '')}` : `${t[current as 'choose'] || t.home} · ${t.brand}`;
-    app.innerHTML = `<header><a class="brand" href="#/"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 64 64" width="36" height="36"><rect x="16" y="6" width="36" height="46" rx="7" class="bi-back" transform="rotate(10 34 29)"/><rect x="10" y="12" width="36" height="46" rx="7" class="bi-front"/><path d="M19 47V35a6 6 0 0 1 12 0v12" class="bi-n"/><circle cx="37" cy="45" r="3" class="bi-dot"/></svg></span>${t.brand}</a><button id="locale" class="locale" aria-label="${locale === 'en' ? '切换中文' : 'Switch to English'}">${locale === 'en' ? '中文' : 'English'}</button></header><nav aria-label="${t.brand}">${(['', 'choose', 'browser', 'compare', 'check'] as const).map(r => `<a href="#/${r}" ${current === r ? 'aria-current="page"' : ''}>${r ? t[r] : t.home}</a>`).join('')}</nav><main>${!meta ? `<p role="${failed ? 'alert' : 'status'}">${failed ? t.error : t.loading}</p>${failed ? `<button id="retry-meta">${t.retry}</button>` : ''}` : current === '' ? `<section class="hero"><div class="hero-colophon"><span>${t.eyebrow}</span><span>SSA · ${meta.years[0]}–${meta.years[1]}</span></div><h1>${t.title}</h1><p class="intro">${t.intro}</p><a class="primary" href="#/choose">${t.choose} <span aria-hidden="true">↗</span></a><div class="word-art" aria-hidden="true"><span>Oliver</span><span>Charlotte</span><span>James</span><span>Emma</span><span>You.</span></div></section><section class="method"><h2>${t.method}</h2><div class="steps">${(['one', 'two', 'three'] as const).map((key, i) => `<article><span class="step-number">0${i + 1}</span><h3>${t[key]}</h3><p>${t[`${key}Text`]}</p></article>`).join('')}</div></section>` : current === 'check' ? `<section class="panel check-panel"><p class="eyebrow">${t.check}</p><h1>${t.handle}</h1><ol class="handle-steps muted"><li>${t.handleStep1}</li><li>${t.handleStep2}</li><li>${t.handleStep3}</li></ol>${selected.size ? `<fieldset class="handle-shortlist"><legend>${t.quickFill}</legend><div>${[...selected.values()].map(p => `<button type="button" data-fill="${esc(p.name)}">${esc(p.name)}</button>`).join('')}</div></fieldset>` : ''}<form id="handle-form"><label>${t.handleLabel}<input id="handle" required pattern="[A-Za-z0-9_.]{1,30}" maxlength="30" value="${esc(handle)}" autocomplete="off" title="${t.invalid}"></label><button class="primary">${t.checkName}</button></form><div id="profile-links" aria-live="polite"></div></section>${shortlist()}` : current === 'compare' ? comparePage() : current === 'choose' ? choosePage() : `<div class="page-title"><div><p class="eyebrow">${current === 'choose' ? '01 — 02 — 03' : 'SSA / ' + year}</p><h1>${t[current as 'choose']}</h1></div><button id="reset">${t.reset}</button></div><p class="muted guidance">${t.oneText} ${t.twoText} ${t.threeText}</p><section class="panel">${form()}${phoneticForm()}${surnameForm(surnameInput, phoneticReady, locale)}</section><div class="workspace"><section class="panel results"><div class="section-heading"><h2>${shortlistOnly ? t.selected : phoneticInput.trim() ? phoneticText[locale].sorted : t.results}</h2>${current === 'choose' ? `<button id="show-selected">${shortlistOnly ? t.back : `${t.selected} (${selected.size})`}</button>` : ''}</div>${speechSettings()}${shortlistOnly ? shortlist() : `${phoneticInput.trim() ? '' : `<fieldset class="letters"><legend>${t.initial}</legend><div>${['', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(l => `<button data-letter="${l}" aria-pressed="${initial === l}">${l || t.all}</button>`).join('')}</div></fieldset>`}${results(current === 'browser')}`}</section>${shortlist()}</div>`}</main>${meta ? `<footer><a href="${esc(meta.url)}" target="_blank" rel="noopener noreferrer">${t.data} ${meta.years[0]}–${meta.years[1]}</a><p>${t.about}</p></footer>` : ''}`;
+    app.innerHTML = `<header><a class="brand" href="#/"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 64 64" width="36" height="36"><rect x="16" y="6" width="36" height="46" rx="7" class="bi-back" transform="rotate(10 34 29)"/><rect x="10" y="12" width="36" height="46" rx="7" class="bi-front"/><path d="M19 47V35a6 6 0 0 1 12 0v12" class="bi-n"/><circle cx="37" cy="45" r="3" class="bi-dot"/></svg></span>${t.brand}</a><button id="locale" class="locale" aria-label="${locale === 'en' ? '切换中文' : 'Switch to English'}">${locale === 'en' ? '中文' : 'English'}</button></header><nav aria-label="${t.brand}">${(['', 'choose', 'browser', 'compare', 'check'] as const).map(r => `<a href="#/${r}" ${current === r ? 'aria-current="page"' : ''}>${r ? t[r] : t.home}</a>`).join('')}</nav><main>${!meta ? `<p role="${failed ? 'alert' : 'status'}">${failed ? t.error : t.loading}</p>${failed ? `<button id="retry-meta">${t.retry}</button>` : ''}` : current === '' ? `<section class="hero"><div class="hero-colophon"><span>${t.eyebrow}</span><span>SSA · ${meta.years[0]}–${meta.years[1]}</span></div><h1>${t.title}</h1><p class="intro">${t.intro}</p><a class="primary" href="#/choose">${t.choose} <span aria-hidden="true">↗</span></a><div class="word-art" aria-hidden="true"><span>Oliver</span><span>Charlotte</span><span>James</span><span>Emma</span><span>You.</span></div></section><section class="method"><h2>${t.method}</h2><div class="steps">${(['one', 'two', 'three'] as const).map((key, i) => `<article><span class="step-number">0${i + 1}</span><h3>${t[key]}</h3><p>${t[`${key}Text`]}</p></article>`).join('')}</div></section>` : current === 'check' ? `<section class="panel check-panel"><p class="eyebrow">${t.check}</p><h1>${t.handle}</h1><ol class="handle-steps muted"><li>${t.handleStep1}</li><li>${t.handleStep2}</li><li>${t.handleStep3}</li></ol>${selected.size ? `<fieldset class="handle-shortlist"><legend>${t.quickFill}</legend><div>${[...selected.values()].map(p => `<button type="button" data-fill="${esc(p.name)}">${esc(p.name)}</button>`).join('')}</div></fieldset>` : ''}<form id="handle-form"><label>${t.handleLabel}<input id="handle" required pattern="[A-Za-z0-9_.]{1,30}" maxlength="30" value="${esc(handle)}" autocomplete="off" title="${t.invalid}"></label><button class="primary">${t.checkName}</button></form><div id="profile-links" aria-live="polite"></div></section>${shortlist()}` : current === 'compare' ? comparePage() : current === 'choose' ? choosePage() : `<div class="page-title"><div><p class="eyebrow">${current === 'choose' ? '01 — 02 — 03' : 'SSA / ' + year}</p><h1>${t[current as 'choose']}</h1></div><button id="reset">${t.reset}</button></div><p class="muted guidance">${t.oneText} ${t.twoText} ${t.threeText}</p><section class="panel">${form()}${browseModeSwitcher(browseMode, locale)}${browseMode === 'meaning' ? meaningForm(meaningInput, locale) : phoneticForm()}${surnameForm(surnameInput, phoneticReady, locale)}</section><div class="workspace"><section class="panel results"><div class="section-heading"><h2>${shortlistOnly ? t.selected : (browseMode === 'meaning' && meaningInput.trim()) ? meaningText[locale].sorted : (browseMode === 'phonetic' && phoneticInput.trim()) ? phoneticText[locale].sorted : t.results}</h2>${current === 'choose' ? `<button id="show-selected">${shortlistOnly ? t.back : `${t.selected} (${selected.size})`}</button>` : ''}</div>${speechSettings()}${shortlistOnly ? shortlist() : `${((browseMode === 'phonetic' && phoneticInput.trim()) || (browseMode === 'meaning' && meaningInput.trim())) ? '' : `<fieldset class="letters"><legend>${t.initial}</legend><div>${['', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(l => `<button data-letter="${l}" aria-pressed="${initial === l}">${l || t.all}</button>`).join('')}</div></fieldset>`}${results(current === 'browser')}`}</section>${shortlist()}</div>`}</main>${meta ? `<footer><a href="${esc(meta.url)}" target="_blank" rel="noopener noreferrer">${t.data} ${meta.years[0]}–${meta.years[1]}</a><p>${t.about}</p></footer>` : ''}`;
     bind();
     idle(schedulePrebuild);
 }
@@ -823,13 +869,41 @@ function bind() {
     on('phonetic-clear', () => { phoneticInput = ''; phoneticVisible = 12; render(); document.getElementById('phonetic-input')?.focus(); });
     on('phonetic-more', () => { phoneticVisible += 12; render(); });
     document.querySelectorAll<HTMLButtonElement>('[data-example]').forEach(b => b.onclick = () => { phoneticInput = b.dataset.example!; phoneticVisible = 12; void ensureDictionary(); render(); });
+    document.querySelectorAll<HTMLButtonElement>('[data-browse-mode]').forEach(b => b.onclick = () => {
+        const nextMode = b.dataset.browseMode as BrowseRecommendMode;
+        if (nextMode === browseMode) return;
+        browseMode = nextMode;
+        if (browseMode === 'meaning') void ensureMeaningData();
+        render();
+    });
+    const meaningEl = document.querySelector<HTMLInputElement>('#meaning-input');
+    const updateMeaning = () => { if (!meaningEl || meaningComposing) return; meaningInput = meaningEl.value; meaningVisible = 12; if (meaningInput.trim()) void ensureMeaningData(); renderPreservingInput(); };
+    meaningEl?.addEventListener('compositionstart', () => { meaningComposing = true; });
+    meaningEl?.addEventListener('compositionend', () => { meaningComposing = false; updateMeaning(); });
+    meaningEl?.addEventListener('input', updateMeaning);
+    on('meaning-clear', () => { meaningInput = ''; meaningVisible = 12; render(); document.getElementById('meaning-input')?.focus(); });
+    on('meaning-more', () => { meaningVisible += 12; render(); });
+    on('meaning-retry', () => { meaningFailed = false; void ensureMeaningData(); render(); });
+    document.querySelectorAll<HTMLButtonElement>('[data-meaning-example]').forEach(b => b.onclick = () => { meaningInput = b.dataset.meaningExample!; meaningVisible = 12; void ensureMeaningData(); render(); });
+    document.querySelectorAll<HTMLButtonElement>('[data-add-compare]').forEach(b => b.onclick = () => {
+        const name = b.dataset.addCompare!;
+        const g = (b.dataset.gender === 'female' ? 'female' : 'male') as Person['gender'];
+        if (!selected.has(name)) {
+            const found = rows.find(p => p.name === name && p.gender === g) ?? rows.find(p => p.name === name) ?? { name, gender: g, occurrences: 0, rank: 0 };
+            selected.set(name, found);
+            saveShortlist();
+        }
+        compareNames = normalizeCompareNames([...activeCompareNames(), name], MAX_COMPARE);
+        compareCustomTouched = true;
+        render();
+    });
     on('retry', () => { void load(); });
     on('more', () => { visible += 100; render(); });
     on('prev', () => { page--; render(); });
     on('next', () => { page++; render(); });
     on('first', () => { page = 0; render(); });
     on('last', () => { page = Math.ceil(rows.filter(p => p.name.startsWith(initial)).length / 10) - 1; render(); });
-    on('reset', () => { year = Math.min(2025, meta.years[1]); gender = 'male'; initial = ''; phoneticInput = ''; selected.clear(); saveShortlist(); shortlistOnly = false; void load(); });
+    on('reset', () => { year = Math.min(2025, meta.years[1]); gender = 'male'; initial = ''; phoneticInput = ''; meaningInput = ''; meaningVisible = 12; selected.clear(); saveShortlist(); shortlistOnly = false; void load(); });
     on('show-selected', () => { shortlistOnly = !shortlistOnly; render(); });
     document.querySelectorAll<HTMLButtonElement>('[data-letter]').forEach(b => b.onclick = () => { initial = b.dataset.letter!; visible = 100; page = 0; render(); });
     document.querySelectorAll<HTMLButtonElement>('[data-select]').forEach(b => b.onclick = () => {
@@ -837,7 +911,7 @@ function bind() {
         if (selected.has(name))
             selected.delete(name);
         else {
-            selected.set(name, rows.find(p => p.name === name && (!b.dataset.gender || p.gender === b.dataset.gender))!);
+            const g = (b.dataset.gender === 'female' ? 'female' : 'male') as Person['gender']; selected.set(name, rows.find(p => p.name === name && (!b.dataset.gender || p.gender === b.dataset.gender)) ?? { name, gender: g, occurrences: 0, rank: 0 });
             if (speechEnabled)
                 speak(name);
         }
