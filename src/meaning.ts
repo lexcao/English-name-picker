@@ -391,6 +391,7 @@ export interface MeaningMatch {
   matchedThemes: { id: string; labelZh: string; labelEn: string }[];
   reasonZh: string;
   reasonEn: string;
+  gloss: string;
 }
 
 export function recommendByMeaning(
@@ -533,6 +534,7 @@ export function recommendByMeaning(
       matchedThemes: matchedThemeArr,
       reasonZh,
       reasonEn,
+      gloss: glossPreview,
     });
   }
 
