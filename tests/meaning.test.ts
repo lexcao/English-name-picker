@@ -227,3 +227,24 @@ test('English bright and grace do not use theme expansion', () => {
   }
   assert.ok(graceNames.includes('Grace') || graceNames.includes('Hannah'), graceNames.join(', '));
 });
+
+test('meaning results show a concise reason and keep sourced details expandable', () => {
+  const parsed = parseMeaningInput('明轩', unihanDataset.chars)!;
+  const matches = recommendByMeaning(parsed, nameDataset.entries, { gender: 'all', yearRows: rows1995 });
+  const base = {
+    locale: 'zh' as const, year: 1995, loading: false, failed: false, parsed, matches, visible: 12,
+    selectedNames: new Set<string>(), compareNames: new Set<string>(), hearItLabel: '听发音', listenLabel: '朗读',
+    pairingHtml: () => '<p>Clara Chen</p>', extrasHtml: () => '<p>work preview</p>',
+  };
+  const html = renderMeaningResults(base);
+  assert.ok(html.includes('对应「明」'));
+  assert.ok(html.includes('Clara'));
+  assert.ok(!html.includes('<div class="meaning-parsed"><div class="meaning-parsed-row"></div>'));
+  const clara = matches.find(m => m.entry.name === 'Clara')!;
+  assert.ok(html.includes('data-meaning-disclosure="name:Clara"><summary'));
+  assert.ok(html.includes(clara.entry.sourceUrl));
+  const open = renderMeaningResults({ ...base, openDetails: new Set(['name:Clara']) });
+  assert.ok(open.includes('data-meaning-disclosure="name:Clara" open>'));
+  assert.ok(open.includes('Clara Chen'));
+  assert.ok(open.includes('work preview'));
+});
