@@ -1,3 +1,5 @@
+import { parseAuditHash, buildAuditHash } from './audit';
+import { auditPage } from './audit-view';
 import { surnameForm, pairingHtml } from './surname-view';
 import { nicknameWorkplaceHtml, resolvedSurnamePinyin } from './extras-view';
 import { accentFromLang, accentLang, isAccent, isSpeed, missingAccentMessage, pickVoice, speechErrorMessage, speechRate, spokenText, unsupportedMessage, type Accent, type Speed } from './voice';
@@ -25,7 +27,7 @@ type Meta = {
 };
 const messages = {
     en: {
-        brand: 'Name Vintage', home: 'Home', choose: 'Pick a name', browser: 'Browse names', compare: 'Compare', check: 'Social handles',
+        brand: 'Name Vintage', home: 'Home', choose: 'Pick a name', browser: 'Browse names', compare: 'Compare', audit: 'Name check', check: 'Social handles',
         eyebrow: 'NAMES BORN THE YEAR YOU WERE.', title: 'Find a name from the year you were born.', intro: 'See the names U.S. parents chose most in your birth year (SSA data), hear them aloud, and keep the one that feels like you.',
         method: 'Your name, in three small steps', one: 'Start with your birth year', oneText: 'Explore popular names from your generation.', two: 'Find a familiar sound', twoText: 'Try the first letter or a sound close to your real name.', three: 'Say it out loud', threeText: 'Listen, introduce yourself, and save the names that feel right.',
         year: 'Birth year', gender: 'Name category', male: 'Male', female: 'Female', query: 'Explore names', initial: 'Starts with', all: 'All',
@@ -35,7 +37,7 @@ const messages = {
         handleStep1: 'Type the handle you want, for example your English name + surname (alexchen).', handleStep2: 'Click “Check handle” to get profile links for each platform.', handleStep3: 'Open each link. If a profile page appears, the handle is taken. If it shows “not found”, it may be available; confirm on the platform’s sign-up page.', quickFill: 'Use a shortlisted name', handle: 'Try a social handle', handleHelp: 'Open a profile to check manually. A missing profile does not guarantee a handle is available; confirm on the platform.', handleLabel: 'Username', open: 'Open profile', invalid: 'Use 1–30 letters, numbers, underscores, or periods.', checkName: 'Check handle', saved: 'selected', data: 'Data: SSA, years', about: 'Top 1,000 names per year and category · National U.S. birth records', back: 'Back to names',
     },
     zh: {
-        brand: '同年名', home: '首页', choose: '挑选名字', browser: '浏览名字', compare: '同屏对比', check: '社交账号',
+        brand: '同年名', home: '首页', choose: '挑选名字', browser: '浏览名字', compare: '同屏对比', audit: '英文名体检', check: '社交账号',
         eyebrow: '和你同年出生的名字。', title: '从你出生那年，找一个英文名。', intro: '看看你出生那年美国父母最常取的名字（美国社保局 SSA 数据），听听发音，留下像你的那一个。',
         method: '三个小步骤，找到你的英文名', one: '从出生年份开始', oneText: '看看与你同龄的人常用哪些名字。', two: '寻找熟悉的声音', twoText: '试试与你本名相近的发音或首字母。', three: '大声说出来', threeText: '听听发音，试着介绍自己，留下感觉自然的名字。',
         year: '出生年份', gender: '名字类别', male: '男性', female: '女性', query: '探索名字', initial: '首字母', all: '全部',
@@ -90,7 +92,7 @@ async function ensureDictionary() {
     if (phoneticReady || phoneticLoading) return;
     phoneticLoading = true;
     try { const dict = await import('./pinyin-dict.txt?raw'); setDictionary(dict.default); phoneticReady = true; }
-    finally { phoneticLoading = false; if (['browser','compare'].includes(route()) && !composing && !surnameComposing) renderPreservingInput(); }
+    finally { phoneticLoading = false; if (['browser','compare','audit'].includes(route()) && !composing && !surnameComposing) renderPreservingInput(); }
 }
 function renderPreservingInput() {
     const active = document.activeElement;
@@ -149,7 +151,7 @@ function activeCompareNames(): string[] {
 }
 
 async function ensureCompareData() {
-    if (!meta || route() !== 'compare') return;
+    if (!meta || !['compare', 'audit'].includes(route())) return;
     let needsRender = false;
     if (!trendDataset && !trendLoading) {
         trendLoading = true;
@@ -164,7 +166,7 @@ async function ensureCompareData() {
             needsRender = true;
         }
     }
-    if (!compareYearCache.has(year)) {
+    if (route() === 'compare' && !compareYearCache.has(year)) {
         const reqId = ++compareYearRequestId;
         try {
             const [mRows, fRows] = await Promise.all([
@@ -185,6 +187,21 @@ async function ensureCompareData() {
     if (needsRender) render();
 }
 
+const auditBirthCache = new Map<number, {male: Person[]; female: Person[]}>();
+const auditBirthLoading = new Set<number>();
+const auditBirthFailed = new Set<number>();
+let auditAdded = false;
+async function ensureAuditYear(y: number) {
+    if (auditBirthCache.has(y) || auditBirthLoading.has(y) || auditBirthFailed.has(y)) return;
+    auditBirthLoading.add(y);
+    try { const [male, female] = await Promise.all([json<Person[]>(`data/${y}-male.json`), json<Person[]>(`data/${y}-female.json`)]); auditBirthCache.set(y, {male, female}); }
+    catch { auditBirthFailed.add(y); }
+    finally { auditBirthLoading.delete(y); if (route() === 'audit' && parseAuditHash(location.hash).year === y) render(); }
+}
+function renderAudit() {
+    const params = parseAuditHash(location.hash, meta.years);
+    return auditPage({params, surname: surnameInput, locale, dataset: trendDataset, loading: trendLoading, failed: trendFailed, birth: params.year ? auditBirthCache.get(params.year) ?? null : null, birthFailed: params.year ? auditBirthFailed.has(params.year) : false, ready: phoneticReady, voices: auditAccentModes(), added: auditAdded, compareCount: activeCompareNames().length});
+}
 function comparePage(): string {
     const names = activeCompareNames();
     const yearData = compareYearCache.get(year);
@@ -237,9 +254,10 @@ function comparePage(): string {
 function ensureNames() {
     if (meta && ['choose', 'browser'].includes(route()) && loadedKey !== `${year}-${gender}`)
         void load();
-    if (meta && route() === 'compare')
+    if (meta && ['compare', 'audit'].includes(route()))
         void ensureCompareData();
-    if (surnameInput.trim() && ['browser', 'compare'].includes(route())) void ensureDictionary();
+    if (meta && route() === 'audit') { const p = parseAuditHash(location.hash, meta.years); if (p.year) void ensureAuditYear(p.year); if (p.surname || surnameInput.trim()) void ensureDictionary(); }
+    if (surnameInput.trim() && ['browser', 'compare', 'audit'].includes(route())) void ensureDictionary();
 }
 const synth = 'speechSynthesis' in window ? window.speechSynthesis : null;
 let voices: SpeechSynthesisVoice[] = [];
@@ -255,7 +273,7 @@ let speechNotice = '';
 if (isAccent(read('voiceAccent'))) speechLang = voiceAccent;
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
-function route() { const value = location.hash.replace(/^#\/?/, ''); if (['choose', 'browser', 'compare', 'check'].includes(value)) return value; if (compareShared && !value) return 'compare'; return ''; }
+function route() { if (parseAuditHash(location.hash).isAudit) return 'audit'; const value = location.hash.replace(/^#\/?/, ''); if (['choose', 'browser', 'compare', 'check'].includes(value)) return value; if (compareShared && !value) return 'compare'; return ''; }
 function speak(name: string, options: { slow?: boolean; withSurname?: boolean } = {}) {
     const surname = options.withSurname ? resolvedSurnamePinyin(surnameInput, phoneticReady) : null;
     const text = spokenText(name, surname);
@@ -313,6 +331,13 @@ async function load() {
             renderPreservingInput();
         }
     }
+}
+function auditAccentModes() {
+    const zh = locale === 'zh';
+    const accent = accentFromLang(speechLang);
+    const accents = ([['en-US', zh ? '美式' : 'American'], ['en-GB', zh ? '英式' : 'British']] as const).map(([a, l]) => '<button type="button" data-accent="' + a + '" aria-pressed="' + (accent === a) + '">' + l + '</button>').join('');
+    const status = speechNotice || (synth ? missingAccentMessage(voices, accent ?? voiceAccent, locale) : '');
+    return '<div class="voice-modes audit-accents"><div class="voice-mode" role="group" aria-label="' + (zh ? '口音' : 'Accent') + '"><span class="voice-mode-label">' + (zh ? '口音' : 'Accent') + '</span><div class="voice-mode-options">' + accents + '</div></div></div><p class="speech-status" role="status" aria-live="polite" ' + (status ? '' : 'hidden') + '>' + esc(status) + '</p>';
 }
 function voiceModes() {
     const zh = locale === 'zh';
@@ -850,7 +875,7 @@ function render() {
     const t = messages[locale], current = route();
     document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
     document.title = current === '' ? `${t.brand} · ${t.title.replace(/[。.]$/, '')}` : `${t[current as 'choose'] || t.home} · ${t.brand}`;
-    app.innerHTML = `<header><a class="brand" href="#/"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 64 64" width="36" height="36"><rect x="16" y="6" width="36" height="46" rx="7" class="bi-back" transform="rotate(10 34 29)"/><rect x="10" y="12" width="36" height="46" rx="7" class="bi-front"/><path d="M19 47V35a6 6 0 0 1 12 0v12" class="bi-n"/><circle cx="37" cy="45" r="3" class="bi-dot"/></svg></span>${t.brand}</a><button id="locale" class="locale" aria-label="${locale === 'en' ? '切换中文' : 'Switch to English'}">${locale === 'en' ? '中文' : 'English'}</button></header><nav aria-label="${t.brand}">${(['', 'choose', 'browser', 'compare', 'check'] as const).map(r => `<a href="#/${r}" ${current === r ? 'aria-current="page"' : ''}>${r ? t[r] : t.home}</a>`).join('')}</nav><main>${!meta ? `<p role="${failed ? 'alert' : 'status'}">${failed ? t.error : t.loading}</p>${failed ? `<button id="retry-meta">${t.retry}</button>` : ''}` : current === '' ? `<section class="hero"><div class="hero-colophon"><span>${t.eyebrow}</span><span>SSA · ${meta.years[0]}–${meta.years[1]}</span></div><h1>${t.title}</h1><p class="intro">${t.intro}</p><a class="primary" href="#/choose">${t.choose} <span aria-hidden="true">↗</span></a><div class="word-art" aria-hidden="true"><span>Oliver</span><span>Charlotte</span><span>James</span><span>Emma</span><span>You.</span></div></section><section class="method"><h2>${t.method}</h2><div class="steps">${(['one', 'two', 'three'] as const).map((key, i) => `<article><span class="step-number">0${i + 1}</span><h3>${t[key]}</h3><p>${t[`${key}Text`]}</p></article>`).join('')}</div></section>` : current === 'check' ? `<section class="panel check-panel"><p class="eyebrow">${t.check}</p><h1>${t.handle}</h1><ol class="handle-steps muted"><li>${t.handleStep1}</li><li>${t.handleStep2}</li><li>${t.handleStep3}</li></ol>${selected.size ? `<fieldset class="handle-shortlist"><legend>${t.quickFill}</legend><div>${[...selected.values()].map(p => `<button type="button" data-fill="${esc(p.name)}">${esc(p.name)}</button>`).join('')}</div></fieldset>` : ''}<form id="handle-form"><label>${t.handleLabel}<input id="handle" required pattern="[A-Za-z0-9_.]{1,30}" maxlength="30" value="${esc(handle)}" autocomplete="off" title="${t.invalid}"></label><button class="primary">${t.checkName}</button></form><div id="profile-links" aria-live="polite"></div></section>${shortlist()}` : current === 'compare' ? comparePage() : current === 'choose' ? choosePage() : `<div class="page-title"><div><p class="eyebrow">${current === 'choose' ? '01 — 02 — 03' : 'SSA / ' + year}</p><h1>${t[current as 'choose']}</h1></div><button id="reset">${t.reset}</button></div><p class="muted guidance">${t.oneText} ${t.twoText} ${t.threeText}</p><section class="panel">${form()}${browseModeSwitcher(browseMode, locale)}${browseMode === 'meaning' ? meaningForm(meaningInput, locale) : phoneticForm()}${browseMode === 'meaning' ? '<details class="meaning-surname" data-meaning-disclosure="surname"' + (meaningOpenDetails.has('surname') ? ' open' : '') + '><summary>' + (locale === 'zh' ? '搭配中文姓氏' : 'Pair with a Chinese surname') + (surnameInput.trim() ? esc((locale === 'zh' ? '：' : ': ') + surnameInput.trim()) : '') + '</summary>' + surnameForm(surnameInput, phoneticReady, locale) + '</details>' : surnameForm(surnameInput, phoneticReady, locale)}</section><div class="workspace"><section class="panel results"><div class="section-heading"><h2>${shortlistOnly ? t.selected : (browseMode === 'meaning' && meaningInput.trim()) ? meaningText[locale].sorted : (browseMode === 'phonetic' && phoneticInput.trim()) ? phoneticText[locale].sorted : t.results}</h2>${current === 'choose' ? `<button id="show-selected">${shortlistOnly ? t.back : `${t.selected} (${selected.size})`}</button>` : ''}</div>${browseMode === 'meaning' && meaningInput.trim() && !shortlistOnly ? '<details class="meaning-speech" data-meaning-disclosure="speech"' + (meaningOpenDetails.has('speech') ? ' open' : '') + '><summary>' + (locale === 'zh' ? '发音选项' : 'Pronunciation options') + '</summary>' + speechSettings() + '</details>' : speechSettings()}${shortlistOnly ? shortlist() : `${((browseMode === 'phonetic' && phoneticInput.trim()) || (browseMode === 'meaning' && meaningInput.trim())) ? '' : `<fieldset class="letters"><legend>${t.initial}</legend><div>${['', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(l => `<button data-letter="${l}" aria-pressed="${initial === l}">${l || t.all}</button>`).join('')}</div></fieldset>`}${results(current === 'browser')}`}</section>${shortlist()}</div>`}</main>${meta ? `<footer><a href="${esc(meta.url)}" target="_blank" rel="noopener noreferrer">${t.data} ${meta.years[0]}–${meta.years[1]}</a><p>${t.about}</p></footer>` : ''}`;
+    app.innerHTML = `<header><a class="brand" href="#/"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 64 64" width="36" height="36"><rect x="16" y="6" width="36" height="46" rx="7" class="bi-back" transform="rotate(10 34 29)"/><rect x="10" y="12" width="36" height="46" rx="7" class="bi-front"/><path d="M19 47V35a6 6 0 0 1 12 0v12" class="bi-n"/><circle cx="37" cy="45" r="3" class="bi-dot"/></svg></span>${t.brand}</a><button id="locale" class="locale" aria-label="${locale === 'en' ? '切换中文' : 'Switch to English'}">${locale === 'en' ? '中文' : 'English'}</button></header><nav aria-label="${t.brand}">${(['', 'choose', 'browser', 'compare', 'audit', 'check'] as const).map(r => `<a href="#/${r}" ${current === r ? 'aria-current="page"' : ''}>${r ? t[r] : t.home}</a>`).join('')}</nav><main>${!meta ? `<p role="${failed ? 'alert' : 'status'}">${failed ? t.error : t.loading}</p>${failed ? `<button id="retry-meta">${t.retry}</button>` : ''}` : current === '' ? `<section class="hero"><div class="hero-colophon"><span>${t.eyebrow}</span><span>SSA · ${meta.years[0]}–${meta.years[1]}</span></div><h1>${t.title}</h1><p class="intro">${t.intro}</p><a class="primary" href="#/choose">${t.choose} <span aria-hidden="true">↗</span></a><a class="audit-hero-link" href="#/audit">${locale === 'zh' ? '已有英文名？做个体检 →' : 'Already have an English name? Check it →'}</a><div class="word-art" aria-hidden="true"><span>Oliver</span><span>Charlotte</span><span>James</span><span>Emma</span><span>You.</span></div></section><section class="method"><h2>${t.method}</h2><div class="steps">${(['one', 'two', 'three'] as const).map((key, i) => `<article><span class="step-number">0${i + 1}</span><h3>${t[key]}</h3><p>${t[`${key}Text`]}</p></article>`).join('')}</div></section>` : current === 'check' ? `<section class="panel check-panel"><p class="eyebrow">${t.check}</p><h1>${t.handle}</h1><ol class="handle-steps muted"><li>${t.handleStep1}</li><li>${t.handleStep2}</li><li>${t.handleStep3}</li></ol>${selected.size ? `<fieldset class="handle-shortlist"><legend>${t.quickFill}</legend><div>${[...selected.values()].map(p => `<button type="button" data-fill="${esc(p.name)}">${esc(p.name)}</button>`).join('')}</div></fieldset>` : ''}<form id="handle-form"><label>${t.handleLabel}<input id="handle" required pattern="[A-Za-z0-9_.]{1,30}" maxlength="30" value="${esc(handle)}" autocomplete="off" title="${t.invalid}"></label><button class="primary">${t.checkName}</button></form><div id="profile-links" aria-live="polite"></div></section>${shortlist()}` : current === 'audit' ? renderAudit() : current === 'compare' ? comparePage() : current === 'choose' ? choosePage() : `<div class="page-title"><div><p class="eyebrow">${current === 'choose' ? '01 — 02 — 03' : 'SSA / ' + year}</p><h1>${t[current as 'choose']}</h1></div><button id="reset">${t.reset}</button></div><p class="muted guidance">${t.oneText} ${t.twoText} ${t.threeText}</p><section class="panel">${form()}${browseModeSwitcher(browseMode, locale)}${browseMode === 'meaning' ? meaningForm(meaningInput, locale) : phoneticForm()}${browseMode === 'meaning' ? '<details class="meaning-surname" data-meaning-disclosure="surname"' + (meaningOpenDetails.has('surname') ? ' open' : '') + '><summary>' + (locale === 'zh' ? '搭配中文姓氏' : 'Pair with a Chinese surname') + (surnameInput.trim() ? esc((locale === 'zh' ? '：' : ': ') + surnameInput.trim()) : '') + '</summary>' + surnameForm(surnameInput, phoneticReady, locale) + '</details>' : surnameForm(surnameInput, phoneticReady, locale)}</section><div class="workspace"><section class="panel results"><div class="section-heading"><h2>${shortlistOnly ? t.selected : (browseMode === 'meaning' && meaningInput.trim()) ? meaningText[locale].sorted : (browseMode === 'phonetic' && phoneticInput.trim()) ? phoneticText[locale].sorted : t.results}</h2>${current === 'choose' ? `<button id="show-selected">${shortlistOnly ? t.back : `${t.selected} (${selected.size})`}</button>` : ''}</div>${browseMode === 'meaning' && meaningInput.trim() && !shortlistOnly ? '<details class="meaning-speech" data-meaning-disclosure="speech"' + (meaningOpenDetails.has('speech') ? ' open' : '') + '><summary>' + (locale === 'zh' ? '发音选项' : 'Pronunciation options') + '</summary>' + speechSettings() + '</details>' : speechSettings()}${shortlistOnly ? shortlist() : `${((browseMode === 'phonetic' && phoneticInput.trim()) || (browseMode === 'meaning' && meaningInput.trim())) ? '' : `<fieldset class="letters"><legend>${t.initial}</legend><div>${['', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(l => `<button data-letter="${l}" aria-pressed="${initial === l}">${l || t.all}</button>`).join('')}</div></fieldset>`}${results(current === 'browser')}`}</section>${shortlist()}</div>`}</main>${meta ? `<footer><a href="${esc(meta.url)}" target="_blank" rel="noopener noreferrer">${t.data} ${meta.years[0]}–${meta.years[1]}</a><p>${t.about}</p></footer>` : ''}`;
     bind();
     idle(schedulePrebuild);
 }
@@ -860,6 +885,12 @@ function bind() {
     const on = (id: string, fn: (e: Event) => void, event = 'click') => document.getElementById(id)?.addEventListener(event, fn);
     on('locale', () => { locale = locale === 'en' ? 'zh' : 'en'; save('locale', locale); render(); });
     on('retry-meta', () => { void start(); });
+    on('audit-form', e => { e.preventDefault(); const data = new FormData(e.target as HTMLFormElement); const name = normalizeName(String(data.get('name') ?? '')); if (!name) return; const rawYear = String(data.get('year') ?? ''); const y = /^\d{4}$/.test(rawYear) ? Number(rawYear) : null; const surname = String(data.get('surname') ?? '').trim().slice(0,10); surnameInput = surname; save('surname', surname); auditAdded = false; const hash = buildAuditHash({name, year:y, surname}); if (location.hash === hash) { ensureNames(); render(); } else location.hash = hash; }, 'submit');
+    on('audit-retry', () => { trendFailed = false; void ensureCompareData(); });
+    on('audit-birth-retry', () => { const y = parseAuditHash(location.hash).year; if (y) { auditBirthFailed.delete(y); void ensureAuditYear(y); render(); } });
+    on('audit-copy', async () => { try { const url = new URL(location.href); url.search = ''; await navigator.clipboard.writeText(url.toString()); const b = document.getElementById('audit-copy'); if (b) b.textContent = locale === 'zh' ? '已复制' : 'Copied'; } catch { /* Clipboard may be unavailable. */ } });
+    on('audit-add', () => { const name = parseAuditHash(location.hash).name; const existing = normalizeCompareNames([...activeCompareNames(), ...selected.keys()], MAX_COMPARE).filter(n => n.toLowerCase() !== name.toLowerCase()); const names = normalizeCompareNames([...existing.slice(0, MAX_COMPARE - 1), name], MAX_COMPARE); compareShared = null; compareSharedImported = false; compareNames = names; compareCustomTouched = true; auditAdded = true; render(); });
+
     on('query', e => { e.preventDefault(); const data = new FormData(e.target as HTMLFormElement); year = Number(data.get('year')); gender = data.get('gender') as Person['gender'] | 'all'; shortlistOnly = false; void load(); }, 'submit');
     const surname = document.querySelector<HTMLInputElement>('#surname-input');
     const updateSurname = () => { if (!surname || surnameComposing) return; surnameInput = surname.value; save('surname', surnameInput); if (surnameInput.trim()) void ensureDictionary(); renderPreservingInput(); };
@@ -1132,7 +1163,7 @@ function bindVoiceModes() {
 }
 synth?.addEventListener('voiceschanged', () => { voices = synth.getVoices(); updateSpeech(); });
 voices = synth?.getVoices() ?? [];
-window.addEventListener('hashchange', () => { if (overviewEl) { if (camera) cancelAnimationFrame(camera.frame); clearOverviewMorph(); overviewCanvas?.stop(); overviewCanvas=undefined; overviewEl.remove(); overviewEl=null; camera=undefined; document.body.classList.remove('overview-lock'); document.querySelectorAll<HTMLElement>('main,.swipe-stack').forEach(n => { n.style.transform=''; n.style.opacity=''; n.style.visibility=''; }); } shortlistOnly = false; ensureNames(); render(); });
+window.addEventListener('hashchange', () => { if (overviewEl) { if (camera) cancelAnimationFrame(camera.frame); clearOverviewMorph(); overviewCanvas?.stop(); overviewCanvas=undefined; overviewEl.remove(); overviewEl=null; camera=undefined; document.body.classList.remove('overview-lock'); document.querySelectorAll<HTMLElement>('main,.swipe-stack').forEach(n => { n.style.transform=''; n.style.opacity=''; n.style.visibility=''; }); } shortlistOnly = false; auditAdded = false; ensureNames(); render(); });
 async function start() {
     failed = false;
     render();
@@ -1144,7 +1175,7 @@ async function start() {
             compareShared = parsedShare;
             compareGender = parsedShare.gender;
             if (parsedShare.year !== null) year = parsedShare.year;
-            if (location.hash !== '#/compare') history.replaceState(null, '', location.pathname + location.search + '#/compare');
+            if (!parseAuditHash(location.hash).isAudit && location.hash !== '#/compare') history.replaceState(null, '', location.pathname + location.search + '#/compare');
         }
         ensureNames();
         render();
