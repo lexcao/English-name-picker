@@ -1984,3 +1984,15 @@ body.overview-flying .choose-page { overflow:visible }
   nav { gap: 4px 10px; }
   .audit-chart .chart-axis-label { font-size: 20px; }
 }
+.gender-split { margin: 16px 0; min-width: 0; }
+.gender-split-bar { display: flex; height: 6px; overflow: hidden; border-radius: 3px; }
+.gender-split-bar span:first-child { background: #245b43; }
+.gender-split-bar span:last-child { background: #c05a2b; }
+.gender-split p { margin: 6px 0; font-size: .85rem; }
+.gender-split .gender-split-note { font-size: .75rem; }
+@media (max-width: 600px) {
+  .query .segmented, .choose-controls .segmented { display: flex; flex-wrap: nowrap; width: 100%; min-width: 0; }
+  .query .segmented label, .choose-controls .segmented label { flex: 1 1 0; min-width: 0; }
+  .query .segmented span, .choose-controls .segmented span { padding: 9px 3px; font-size: .72rem; text-align: center; white-space: nowrap; }
+}
+.ratio-text { white-space: nowrap; }
