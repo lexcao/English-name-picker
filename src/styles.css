@@ -1996,3 +1996,9 @@ body.overview-flying .choose-page { overflow:visible }
   .query .segmented span, .choose-controls .segmented span { padding: 9px 3px; font-size: .72rem; text-align: center; white-space: nowrap; }
 }
 .ratio-text { white-space: nowrap; }
+
+.easy-filter { display: flex; flex-direction: row; justify-content: flex-start; align-items: center; gap: 8px; width: fit-content; margin: -12px 0 24px; font-size: .8rem; color: var(--muted); cursor: pointer; }
+.easy-filter input { width: auto; margin: 0; accent-color: #245b43; }
+.choose-controls > .easy-filter { grid-column: 1 / -1; flex-direction: row; align-items: center; }
+.pronunciation-line { margin: 8px 0; font-size: .85rem; }
+.pronunciation-line .muted { margin-right: .5em; }

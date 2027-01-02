@@ -1,3 +1,4 @@
+import { pronunciationLine } from './pronunciation';
 import { resolveGenderSplit, renderGenderSplit, type Row } from './unisex';
 import {
   COMPARE_PRESETS,
@@ -335,6 +336,7 @@ function renderCards(state: CompareViewState): string {
           ${state.extrasHtml(item.name)}
           <p class="compare-era-desc">${tag.desc}</p>
           ${renderGenderSplit(resolveGenderSplit({name:item.name, year:state.year, birth:state.birth, dataset:state.dataset}), state.locale)}
+          <p class="pronunciation-line"><span class="muted">${state.locale === 'zh' ? '中文发音友好度' : 'Pronunciation for Chinese speakers'}</span> ${pronunciationLine(item.name, state.locale).replace(/^(中文发音 · |For Chinese speakers · )/, '')}</p>
           <dl class="compare-stats">
             <div>
               <dt>${c.birthYearCol(state.year)}</dt>
