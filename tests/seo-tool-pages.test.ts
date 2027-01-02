@@ -24,7 +24,7 @@ test('tool pages are generated from data alongside the existing sitemap and SEO 
     }
     const sitemap = await readFile(join(dir, 'sitemap.xml'), 'utf8');
     for (const route of [...routes, 'names/boys', 'names/girls', 'names/year/1950']) assert.ok(sitemap.includes(`<loc>${origin}${route}/</loc>`));
-    assert.equal((sitemap.match(/<loc>/g) ?? []).length, 110);
+    assert.equal((sitemap.match(/<loc>/g) ?? []).length, 111);
     const boys = await readFile(join(dir, 'names/boys/index.html'), 'utf8');
     assert.ok(boys.includes('<title>美国男性名字大全：2025 年最常见的 200 个男生英文名 | 同年名</title>'));
     assert.ok(boys.includes('<meta name="description" content="2025 年美国男婴最常见的 200 个英文名，Liam、Noah、Oliver 居前。按 SSA 出生人数排名，附 2005 年排名对比，挑名字先看真实使用频率。">'));
