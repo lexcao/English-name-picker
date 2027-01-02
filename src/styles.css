@@ -2033,3 +2033,12 @@ body.overview-flying .choose-page { overflow:visible }
 }
 
 .batch-actions button, .batch-tools button { overflow-wrap: normal; word-break: keep-all; white-space: nowrap; flex-shrink: 0; }
+
+.similar-panel, .similar-panel form { display: grid; gap: 1rem; }
+.similar-panel input:not([type=checkbox]), .similar-panel select { width: 100%; min-width: 0; }
+.similar-actions, .similar-chips { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.similar-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .75rem; align-items: end; }
+.similar-results { display: grid; gap: .8rem; }
+.similar-card { border: 1px solid var(--border, #ddd); padding: 1rem; border-radius: .5rem; min-width: 0; }
+.similar-card h3 { margin: 0; }
+@media (max-width: 600px) { .similar-card .similar-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .similar-card .similar-actions button { min-width: 0; } }

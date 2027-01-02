@@ -157,6 +157,7 @@ const esc = (s: string) =>
 
 export interface CompareViewState {
   locale: Locale;
+  similarLink?: string;
   birth?: { male: Row[]; female: Row[] } | null;
   year: number;
   yearRange: [number, number];
@@ -465,6 +466,7 @@ export function renderComparePage(state: CompareViewState): string {
           <small>${c.ofMax(state.activeNames.length)}</small>
         </div>
         <div class="compare-chips">${activeChips}</div>
+        ${state.similarLink ?? ''}
         <form id="compare-add-form" class="compare-add-form">
           <input id="compare-add-input" type="text" maxlength="30" autocomplete="off" placeholder="${atMax ? c.maxReached : c.addPlaceholder}" ${atMax ? 'disabled' : ''}>
           <button type="submit" ${atMax ? 'disabled' : ''}>+ ${c.addBtn}</button>
