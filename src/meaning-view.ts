@@ -8,7 +8,7 @@ import {
 const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
-export type BrowseRecommendMode = 'phonetic' | 'meaning';
+export type BrowseRecommendMode = 'phonetic' | 'meaning' | 'sibling';
 
 export const meaningText = {
   zh: {
@@ -83,6 +83,7 @@ export function browseModeSwitcher(mode: BrowseRecommendMode, locale: 'zh' | 'en
   return '<div class="recommend-mode" role="group" aria-label="' + label + '">'
     + '<button type="button" data-browse-mode="phonetic" aria-pressed="' + String(mode === 'phonetic') + '">' + m.tabPhonetic + '</button>'
     + '<button type="button" data-browse-mode="meaning" aria-pressed="' + String(mode === 'meaning') + '">' + m.tabMeaning + '</button>'
+    + '<button type="button" data-browse-mode="sibling" aria-pressed="' + String(mode === 'sibling') + '">' + (locale === 'zh' ? '按兄弟姐妹名' : 'Sibling Match') + '</button>'
     + '</div>';
 }
 
