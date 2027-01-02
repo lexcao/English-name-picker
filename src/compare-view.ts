@@ -1,3 +1,4 @@
+import { resolveGenderSplit, renderGenderSplit, type Row } from './unisex';
 import {
   COMPARE_PRESETS,
   MAX_COMPARE,
@@ -155,6 +156,7 @@ const esc = (s: string) =>
 
 export interface CompareViewState {
   locale: Locale;
+  birth?: { male: Row[]; female: Row[] } | null;
   year: number;
   yearRange: [number, number];
   compareGender: CompareGender;
@@ -332,6 +334,7 @@ function renderCards(state: CompareViewState): string {
           ${state.pairingHtml(item.name)}
           ${state.extrasHtml(item.name)}
           <p class="compare-era-desc">${tag.desc}</p>
+          ${renderGenderSplit(resolveGenderSplit({name:item.name, year:state.year, birth:state.birth, dataset:state.dataset}), state.locale)}
           <dl class="compare-stats">
             <div>
               <dt>${c.birthYearCol(state.year)}</dt>
