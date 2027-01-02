@@ -1,3 +1,4 @@
+import { parseBrowserHash } from './browser-hash';
 import { recommendSiblings } from './sibling';
 import { effectiveSsaRank, matchesPopularityTier, type PopularityTier } from './popularity';
 import { assessPronunciation } from './pronunciation';
@@ -291,7 +292,14 @@ let speechNotice = '';
 if (isAccent(read('voiceAccent'))) speechLang = voiceAccent;
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
-function route() { if (parseAuditHash(location.hash).isAudit) return 'audit'; const value = location.hash.replace(/^#\/?/, ''); if (['choose', 'browser', 'compare', 'check'].includes(value)) return value; if (compareShared && !value) return 'compare'; return ''; }
+function route() { if (parseAuditHash(location.hash).isAudit) return 'audit'; const value = location.hash.replace(/^#\/?/, '').split('?')[0]; if (['choose', 'browser', 'compare', 'check'].includes(value)) return value; if (compareShared && !value) return 'compare'; return ''; }
+function applyBrowserHash() {
+    const params = parseBrowserHash(location.hash);
+    if (!params.isBrowser) return;
+    if (params.unisex) gender = 'unisex';
+    if (params.easy) browseEasy = true;
+    if (params.sibling) { browseMode = 'sibling'; void ensureSiblingTrends(); }
+}
 function speak(name: string, options: { slow?: boolean; withSurname?: boolean } = {}) {
     const surname = options.withSurname ? resolvedSurnamePinyin(surnameInput, phoneticReady) : null;
     const text = spokenText(name, surname);
@@ -1234,7 +1242,7 @@ function bindVoiceModes() {
 }
 synth?.addEventListener('voiceschanged', () => { voices = synth.getVoices(); updateSpeech(); });
 voices = synth?.getVoices() ?? [];
-window.addEventListener('hashchange', () => { if (overviewEl) { if (camera) cancelAnimationFrame(camera.frame); clearOverviewMorph(); overviewCanvas?.stop(); overviewCanvas=undefined; overviewEl.remove(); overviewEl=null; camera=undefined; document.body.classList.remove('overview-lock'); document.querySelectorAll<HTMLElement>('main,.swipe-stack').forEach(n => { n.style.transform=''; n.style.opacity=''; n.style.visibility=''; }); } shortlistOnly = false; auditAdded = false; ensureNames(); render(); });
+window.addEventListener('hashchange', () => { if (overviewEl) { if (camera) cancelAnimationFrame(camera.frame); clearOverviewMorph(); overviewCanvas?.stop(); overviewCanvas=undefined; overviewEl.remove(); overviewEl=null; camera=undefined; document.body.classList.remove('overview-lock'); document.querySelectorAll<HTMLElement>('main,.swipe-stack').forEach(n => { n.style.transform=''; n.style.opacity=''; n.style.visibility=''; }); } shortlistOnly = false; auditAdded = false; applyBrowserHash(); ensureNames(); render(); });
 async function start() {
     failed = false;
     render();
@@ -1248,6 +1256,7 @@ async function start() {
             if (parsedShare.year !== null) year = parsedShare.year;
             if (!parseAuditHash(location.hash).isAudit && location.hash !== '#/compare') history.replaceState(null, '', location.pathname + location.search + '#/compare');
         }
+        applyBrowserHash();
         ensureNames();
         render();
     }

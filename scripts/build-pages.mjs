@@ -1,5 +1,6 @@
 // Pre-render crawlable landing pages from the SSA JSON that scripts/build-data.mjs writes to public/data.
 // Usage: node scripts/build-pages.mjs [outDir=dist]. Runs after `vite build`; writes dist/names/** and dist/sitemap.xml.
+import { toolPages } from './tool-pages.mjs';
 import { readFile, mkdir, writeFile, rm } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,7 +58,7 @@ export function render(p, all, meta) {
 <p><a href="${up}names/girls/">女生英文名</a> · <a href="${up}names/boys/">男生英文名</a> · <a href="${up}names/">全部目录</a></p>
 ${near.length ? `<p class="yr">相邻年份：${near.map(x => `<a href="${up}${x.path}">${x.year}</a>`).join(' ')}</p>` : ''}
 <p class="az" aria-label="首字母">${LETTERS.map(L => `<a href="${up}names/letter/${L.toLowerCase()}/">${L}</a>`).join('')}</p>
-<p class="yr">按出生年份：${years.filter(x => x.year % 5 === 0 || x.year === last).map(x => `<a href="${up}${x.path}">${x.year}</a>`).join(' ')}</p></nav>`;
+<p class="yr">按出生年份：${years.filter(x => x.year % 5 === 0 || x.year === last).map(x => `<a href="${up}${x.path}">${x.year}</a>`).join(' ')}</p><p>工具：<a href="${up}audit/">英文名体检</a> · <a href="${up}unisex/">中性英文名</a> · <a href="${up}easy-pronunciation/">中文好读名</a> · <a href="${up}sibling/">兄弟姐妹搭配</a></p></nav>`;
   const crumbs = { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: '同年名', item: ORIGIN }, { '@type': 'ListItem', position: 2, name: '英文名目录', item: ORIGIN + 'names/' }, ...(p.path === 'names/' ? [] : [{ '@type': 'ListItem', position: 3, name: p.h1.split(' · ')[0], item: url }])] };
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#1f3d30">
@@ -66,11 +67,11 @@ ${near.length ? `<p class="yr">相邻年份：${near.map(x => `<a href="${up}${x
 <link rel="icon" type="image/svg+xml" href="${up}favicon.svg?v=2"><link rel="icon" type="image/png" sizes="32x32" href="${up}favicon-32.png?v=2"><link rel="apple-touch-icon" href="${up}apple-touch-icon.png?v=2">
 <meta property="og:type" content="website"><meta property="og:site_name" content="同年名 · Name Vintage"><meta property="og:title" content="${esc(p.title)}"><meta property="og:description" content="${esc(p.description)}"><meta property="og:url" content="${url}"><meta property="og:image" content="${ORIGIN}og.png"><meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="${up}fonts/bricolage-latin.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="${up}fonts/allo-variable.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="${up}names.css">
-<script type="application/ld+json">${JSON.stringify(crumbs)}</script></head><body>
+<script type="application/ld+json">${JSON.stringify(p.cta ? { '@context': 'https://schema.org', '@graph': [{ '@type': 'WebPage', name: p.title, description: p.description, url }, { ...crumbs, '@context': undefined }] } : crumbs)}</script></head><body>
 <header><a class="brand" href="${up}"><svg viewBox="0 0 64 64" width="34" height="34" aria-hidden="true"><rect x="16" y="6" width="36" height="46" rx="7" class="bk" transform="rotate(10 34 29)"/><rect x="10" y="12" width="36" height="46" rx="7" class="fr"/><path d="M19 47V35a6 6 0 0 1 12 0v12" class="n"/><circle cx="37" cy="45" r="3" class="bk"/></svg>同年名 <span>Name Vintage</span></a><a class="cta" href="${up}#/choose">开始挑名字 ↗</a></header>
 <main><p class="crumb"><a href="${up}names/">英文名目录</a> / SSA ${meta.years[0]}–${last}</p><h1>${esc(p.h1.split(' · ')[0])}<span lang="en">${esc(p.h1.split(' · ')[1] ?? '')}</span></h1><p class="intro">${p.intro}</p>
 ${p.body}
-<p class="go"><a class="cta" href="${up}#/choose">用你的出生年份，一张张翻名字 ↗</a> <a href="https://lexcao.io/zh/posts/choose-english-name/">怎么起英文名：5 个步骤</a></p>
+<p class="go"><a class="cta" href="${p.cta ? esc(p.cta) : up + '#/choose'}">${p.ctaText ?? '用你的出生年份，一张张翻名字'} ↗</a> <a href="https://lexcao.io/zh/posts/choose-english-name/">怎么起英文名：5 个步骤</a></p>
 ${nav}</main>
 <footer><p>数据：<a href="${esc(meta.url)}" rel="noopener">美国社保局 SSA 出生婴儿名字</a>（${meta.years[0]}–${last}，每年每性别前 1,000 名）。只反映美国出生登记中的使用频率，不含名字含义。</p></footer></body></html>
 `;
@@ -90,8 +91,8 @@ main{max-width:1080px;margin:0 auto;padding:32px 24px 48px}.crumb{font-size:.8re
 h1 span{display:block;font-size:.42em;letter-spacing:-.02em;color:var(--muted);margin-top:.35em;font-weight:600}h1{font-family:"Bricolage Grotesque","Noto Sans SC",sans-serif;font-size:clamp(2.1rem,6vw,4rem);line-height:1.05;letter-spacing:-.04em;margin:.3em 0 .4em;text-wrap:balance}
 .intro{max-width:44em;color:var(--muted);font-size:1.02rem}.intro span{display:block;margin-top:.4em;font-size:.9rem}
 h2{font-family:"Bricolage Grotesque","Noto Sans SC",sans-serif;font-size:1.25rem;letter-spacing:-.02em;margin:1.6em 0 .6em}
-.cols{display:grid;grid-template-columns:1fr 1fr;gap:32px}@media(max-width:720px){.cols{grid-template-columns:1fr;gap:8px}}
-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:.95rem;margin-top:16px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px}.cols>section{min-width:0}@media(max-width:720px){.cols{grid-template-columns:1fr;gap:8px}}
+.table-scroll{max-width:100%;overflow-x:auto}td.nw{white-space:nowrap}.rs{white-space:nowrap}@media(max-width:480px){.rs{display:block;white-space:normal}.sep{display:none}}table.uni td:nth-child(n+3){white-space:nowrap}@media(max-width:480px){table.uni th:first-child,table.uni td:first-child{display:none}table.uni td,table.uni th{padding-left:3px;padding-right:3px;font-size:.86rem}table.uni td.nm{font-size:1rem}table.uni th{white-space:normal}}table.sib td:nth-child(2),table.sib td:nth-child(3){white-space:nowrap}@media(max-width:480px){table.sib td,table.sib th{padding-left:4px;padding-right:4px}table.sib td.nm{font-size:1rem}}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:.95rem;margin-top:16px}
 th{white-space:nowrap;text-align:left;font-weight:500;font-size:.75rem;color:var(--muted);border-bottom:1px solid var(--text);padding:8px 6px}
 td{border-bottom:1px solid var(--line);padding:7px 6px}td:first-child{color:var(--muted);width:4.5em}td.nm{font-family:var(--font-name);font-weight:600;font-size:1.08rem;letter-spacing:-.01em}
 th:nth-child(n+3),td:nth-child(n+3){text-align:right}tbody tr:hover{background:var(--panel)}
@@ -107,8 +108,8 @@ export function sitemap(all) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${['', ...all.map(p => p.path)].map(p => `<url><loc>${ORIGIN}${p}</loc><lastmod>${today}</lastmod></url>`).join('\n')}\n</urlset>\n`;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const root = fileURLToPath(new URL('..', import.meta.url)), out = resolve(root, process.argv[2] ?? 'dist');
+export async function buildPages(output = 'dist') {
+  const root = fileURLToPath(new URL('..', import.meta.url)), out = resolve(root, output);
   const data = resolve(root, 'public/data');
   const meta = JSON.parse(await readFile(resolve(data, 'meta.json'), 'utf8'));
   const cache = new Map();
@@ -118,7 +119,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   hub.body = `<h2>女生 / 男生</h2><p><a href="girls/">女生英文名</a> · <a href="boys/">男生英文名</a></p><h2>按首字母</h2><p class="az">${LETTERS.map(L => `<a href="letter/${L.toLowerCase()}/">${L}</a>`).join('')}</p><h2>按出生年份</h2><p class="yr">${all.filter(p => p.year).map(p => `<a href="year/${p.year}/">${p.year}</a>`).join(' ')}</p>`;
   await rm(resolve(out, 'names'), { recursive: true, force: true });
   for (const p of all) { const f = resolve(out, p.path, 'index.html'); await mkdir(dirname(f), { recursive: true }); await writeFile(f, render(p, all, meta)); }
+  const tools = toolPages({ male: cache.get(`${meta.years[1]}-male`), female: cache.get(`${meta.years[1]}-female`), trends: JSON.parse(await readFile(resolve(data, 'trends.json'), 'utf8')), last: meta.years[1] });
+  for (const p of tools) { const f = resolve(out, p.path, 'index.html'); await mkdir(dirname(f), { recursive: true }); await writeFile(f, render(p, all, meta)); }
   await writeFile(resolve(out, 'names.css'), CSS);
-  await writeFile(resolve(out, 'sitemap.xml'), sitemap(all));
+  await writeFile(resolve(out, 'sitemap.xml'), sitemap([...all, ...tools]));
   console.log(`Generated ${all.length} landing pages + sitemap.xml`);
 }
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) await buildPages(process.argv[2]);
