@@ -1999,6 +1999,14 @@ body.overview-flying .choose-page { overflow:visible }
 
 .easy-filter { display: flex; flex-direction: row; justify-content: flex-start; align-items: center; gap: 8px; width: fit-content; margin: -12px 0 24px; font-size: .8rem; color: var(--muted); cursor: pointer; }
 .easy-filter input { width: auto; margin: 0; accent-color: #245b43; }
-.choose-controls > .easy-filter { grid-column: 1 / -1; flex-direction: row; align-items: center; }
 .pronunciation-line { margin: 8px 0; font-size: .85rem; }
 .pronunciation-line .muted { margin-right: .5em; }
+
+/* Keep the secondary filters together beneath the main controls. */
+.popularity-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 12px 24px; }
+.choose-controls > .popularity-filters { grid-column: 1 / -1; }
+.results > .popularity-filters { margin: 0 0 16px; }
+.popularity-filters .easy-filter { margin: 0; }
+.popularity-control { display: flex; flex-direction: row; align-items: center; gap: 8px; max-width: 100%; font-size: .8rem; color: var(--muted); }
+.popularity-control select { width: auto; max-width: 100%; }
+.popularity-note { grid-column: 1 / -1; margin: 0 0 12px; color: var(--muted); font-size: .75rem; }
