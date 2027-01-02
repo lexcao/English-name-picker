@@ -2010,3 +2010,8 @@ body.overview-flying .choose-page { overflow:visible }
 .popularity-control { display: flex; flex-direction: row; align-items: center; gap: 8px; max-width: 100%; font-size: .8rem; color: var(--muted); }
 .popularity-control select { width: auto; max-width: 100%; }
 .popularity-note { grid-column: 1 / -1; margin: 0 0 12px; color: var(--muted); font-size: .75rem; }
+.sibling-option { display:flex; align-items:center; gap:6px; margin-top:12px; font-size:.8rem; color:var(--muted); font-weight:400 }
+@media (max-width: 480px) {
+  .recommend-mode { border-radius:18px; max-width:100% }
+  .recommend-mode button { padding:7px 9px; font-size:.76rem }
+}
